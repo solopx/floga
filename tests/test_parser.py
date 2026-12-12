@@ -5,7 +5,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from src.log_engine import LogEngine, FilterCriteria, FieldCondition
+from src.log_engine import LogEngine, FilterCriteria
 
 
 # ---------------------------------------------------------------------------
@@ -333,3 +333,155 @@ def test_filter_date_excludes_logs_without_date():
         date_end=None,
     ))
     assert len(engine.filtered_logs) == 1
+
+
+@pytest.mark.parametrize("value", ["=1+1", "+cmd|calc", "-2+3", "@SUM(A1)", "\tx", "\rx"])
+def test_csv_safe_escapes_formula_prefixes(value):
+    assert LogEngine._csv_safe(value) == "'" + value
+
+
+@pytest.mark.parametrize("value", ["accept", "192.168.0.1", "", "a=b"])
+def test_csv_safe_keeps_plain_values(value):
+    assert LogEngine._csv_safe(value) == value
+
+
+def test_export_csv_neutralizes_formulas(tmp_path):
+    import csv
+    engine = LogEngine()
+    engine.columns = ["user", "msg"]
+    engine.filtered_logs = [{"user": "=HYPERLINK(\"http://x\")", "msg": "ok"}]
+    out = tmp_path / "out.csv"
+    engine.export_csv(str(out))
+    with open(out, newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    assert rows[0] == ["user", "msg"]
+    assert rows[1] == ["'=HYPERLINK(\"http://x\")", "ok"]
+
+
+@pytest.mark.parametrize("text,end,expected", [
+    ("08:30", False, (8, 30, 0)),
+    ("08:30", True, (8, 30, 59)),
+    ("8", False, (8, 0, 0)),
+    ("8", True, (8, 59, 59)),
+    ("23:59:59", False, (23, 59, 59)),
+    (" 07:05:09 ", True, (7, 5, 9)),
+])
+def test_parse_time_text_valid(text, end, expected):
+    t = LogEngine.parse_time_text(text, end=end)
+    assert (t.hour, t.minute, t.second) == expected
+
+
+@pytest.mark.parametrize("text", ["", "24:00", "12:60", "12:00:60", "ab:cd", "12-30", "1:2:3:4", None])
+def test_parse_time_text_invalid(text):
+    assert LogEngine.parse_time_text(text) is None
+
+
+def test_compute_time_range():
+    logs = [
+        {"_dt": datetime(2024, 1, 2, 10, 0, 0)},
+        {"_dt": None},
+        {},
+        {"_dt": datetime(2024, 1, 1, 8, 0, 0)},
+        {"_dt": datetime(2024, 1, 3, 9, 30, 0)},
+    ]
+    assert LogEngine.compute_time_range(logs) == (
+        datetime(2024, 1, 1, 8, 0, 0), datetime(2024, 1, 3, 9, 30, 0)
+    )
+    assert LogEngine.compute_time_range([{}, {"_dt": None}]) is None
+
+
+def test_preset_range_relative_to_last_log():
+    engine = LogEngine()
+    engine.time_range = (datetime(2024, 1, 1, 8, 0, 0), datetime(2024, 1, 3, 9, 30, 0))
+    last = datetime(2024, 1, 3, 9, 30, 0)
+    assert engine.preset_range("last_1h") == (datetime(2024, 1, 3, 8, 30, 0), last)
+    assert engine.preset_range("last_6h") == (datetime(2024, 1, 3, 3, 30, 0), last)
+    assert engine.preset_range("last_24h") == (datetime(2024, 1, 2, 9, 30, 0), last)
+    assert engine.preset_range("last_day") == (
+        datetime(2024, 1, 3, 0, 0, 0), datetime(2024, 1, 3, 23, 59, 59)
+    )
+    assert engine.preset_range("unknown") is None
+
+
+def test_preset_range_without_dates():
+    engine = LogEngine()
+    assert engine.preset_range("last_1h") is None
+
+
+def test_load_file_sets_time_range(tmp_path):
+    f = tmp_path / "x.log"
+    f.write_text(
+        "date=2024-01-02 time=10:00:00 level=info\n"
+        "date=2024-01-01 time=08:00:00 level=info\n",
+        encoding="utf-8",
+    )
+    engine = LogEngine()
+    engine.load_file(str(f))
+    assert engine.time_range == (datetime(2024, 1, 1, 8, 0, 0), datetime(2024, 1, 2, 10, 0, 0))
+
+
+def test_day_hour_matrix_fills_missing_days():
+    from datetime import date
+    engine = LogEngine()
+    engine.filtered_logs = [
+        {"_dt": datetime(2024, 1, 1, 8, 15, 0)},
+        {"_dt": datetime(2024, 1, 1, 8, 45, 0)},
+        {"_dt": datetime(2024, 1, 3, 23, 0, 0)},
+        {"_dt": None},
+    ]
+    days, matrix = engine.get_day_hour_matrix()
+    assert days == [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)]
+    assert all(len(row) == 24 for row in matrix)
+    assert matrix[0][8] == 2
+    assert sum(matrix[1]) == 0
+    assert matrix[2][23] == 1
+
+
+def test_day_hour_matrix_empty():
+    engine = LogEngine()
+    engine.filtered_logs = [{"level": "info"}]
+    assert engine.get_day_hour_matrix() == ([], [])
+
+
+def test_interval_counts_30min_buckets():
+    engine = LogEngine()
+    engine.filtered_logs = [
+        {"_dt": datetime(2024, 1, 1, 8, 0, 0), "level": "info"},
+        {"_dt": datetime(2024, 1, 1, 8, 29, 59), "level": "info"},
+        {"_dt": datetime(2024, 1, 1, 8, 30, 0), "level": "error"},
+        {"_dt": datetime(2024, 1, 1, 9, 59, 0), "level": "info"},
+        {"_dt": None, "level": "info"},
+    ]
+    assert engine.get_interval_counts(minutes=30) == {
+        datetime(2024, 1, 1, 8, 0): 2,
+        datetime(2024, 1, 1, 8, 30): 1,
+        datetime(2024, 1, 1, 9, 30): 1,
+    }
+    assert engine.get_interval_counts(minutes=60) == {
+        datetime(2024, 1, 1, 8, 0): 3,
+        datetime(2024, 1, 1, 9, 0): 1,
+    }
+
+
+def test_interval_counts_errors_only():
+    engine = LogEngine()
+    engine.filtered_logs = [
+        {"_dt": datetime(2024, 1, 1, 8, 10, 0), "level": "ERROR"},
+        {"_dt": datetime(2024, 1, 1, 8, 20, 0), "level": "critical"},
+        {"_dt": datetime(2024, 1, 1, 8, 40, 0), "level": "alert"},
+        {"_dt": datetime(2024, 1, 1, 8, 50, 0), "level": "warning"},
+    ]
+    assert engine.get_interval_counts(minutes=60, errors_only=True) == {
+        datetime(2024, 1, 1, 8, 0): 3,
+    }
+
+
+def test_interval_counts_errors_only_uses_all_critical_levels():
+    engine = LogEngine()
+    engine.filtered_logs = [
+        {"_dt": datetime(2024, 1, 1, 8, 0, 0), "level": lv}
+        for lv in ("emerg", "crit", "high", "error", "notice", "information")
+    ]
+    assert engine.get_interval_counts(minutes=60, errors_only=True) == {
+        datetime(2024, 1, 1, 8, 0): 4,
+    }

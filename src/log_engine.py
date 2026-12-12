@@ -5,11 +5,18 @@ import json
 import logging
 from collections import Counter
 from typing import Dict, List, Tuple, Optional
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from dataclasses import dataclass
 
 
 logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
+
+CRITICAL_LEVELS = frozenset({'critical', 'alert', 'error', 'emerg', 'emergency', 'crit', 'high'})
+WARNING_LEVELS  = frozenset({'warning', 'medium'})
+NOTICE_LEVELS   = frozenset({'notice'})
+INFO_LEVELS     = frozenset({'low', 'information', 'info', 'debug'})
+BLOCK_ACTIONS   = frozenset({'deny', 'block', 'drop', 'blocked', 'denied'})
+ALLOW_ACTIONS   = frozenset({'accept', 'allow', 'pass', 'permitted'})
 
 
 @dataclass
@@ -34,11 +41,21 @@ class LogEngine:
     _TOKEN_RE   = re.compile(r'\s+(AND|OR)\s+', re.IGNORECASE)
     _FIELD_RE   = re.compile(r'^(\w+)(==|!=|:)(.+)$')
     MAX_FILE_SIZE = 2 * 1024 ** 3
+    _CSV_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+    _TIME_RE = re.compile(r'^\s*(\d{1,2})(?::(\d{1,2}))?(?::(\d{1,2}))?\s*$')
+
+    @classmethod
+    def _csv_safe(cls, value) -> str:
+        text = str(value)
+        if text.startswith(cls._CSV_FORMULA_PREFIXES):
+            return "'" + text
+        return text
 
     def __init__(self):
         self.all_logs: List[Dict[str, str]] = []
         self.filtered_logs: List[Dict[str, str]] = []
         self.columns: List[str] = []
+        self.time_range: Optional[Tuple[datetime, datetime]] = None
 
     def parse_line(self, line: str) -> Dict[str, str]:
         parsed = {}
@@ -88,8 +105,41 @@ class LogEngine:
                     'action', 'status', 'level', 'msg']
         self.columns = [c for c in priority if c in all_keys]
         self.columns += [c for c in sorted(all_keys) if c not in self.columns]
+        self.time_range = self.compute_time_range(self.all_logs)
 
         return len(self.all_logs), size
+
+    @staticmethod
+    def compute_time_range(logs: List[Dict]) -> Optional[Tuple[datetime, datetime]]:
+        dts = [log['_dt'] for log in logs if log.get('_dt')]
+        if not dts:
+            return None
+        return min(dts), max(dts)
+
+    @classmethod
+    def parse_time_text(cls, text: str, end: bool = False) -> Optional[time]:
+        m = cls._TIME_RE.match(text or '')
+        if not m:
+            return None
+        default = 59 if end else 0
+        hour = int(m.group(1))
+        minute = int(m.group(2)) if m.group(2) is not None else default
+        second = int(m.group(3)) if m.group(3) is not None else default
+        if hour > 23 or minute > 59 or second > 59:
+            return None
+        return time(hour, minute, second)
+
+    def preset_range(self, preset: str) -> Optional[Tuple[datetime, datetime]]:
+        if not self.time_range:
+            return None
+        last = self.time_range[1]
+        if preset == 'last_day':
+            day = last.date()
+            return datetime.combine(day, time(0, 0, 0)), datetime.combine(day, time(23, 59, 59))
+        hours = {'last_1h': 1, 'last_6h': 6, 'last_24h': 24}.get(preset)
+        if hours is None:
+            return None
+        return last - timedelta(hours=hours), last
 
     def parse_query(self, query: str) -> List[FieldCondition]:
         if not query.strip():
@@ -126,6 +176,9 @@ class LogEngine:
 
         return conditions
 
+    def _log_dt(self, log: Dict) -> Optional[datetime]:
+        return log['_dt'] if '_dt' in log else self.parse_log_datetime(log)
+
     def parse_log_datetime(self, log: Dict[str, str]) -> Optional[datetime]:
         log_date = log.get('date', '').strip()
         log_time = log.get('time', '').strip()
@@ -160,7 +213,7 @@ class LogEngine:
 
         for log in self.all_logs:
             if criteria.date_start or criteria.date_end:
-                log_dt = log['_dt'] if '_dt' in log else self.parse_log_datetime(log)
+                log_dt = self._log_dt(log)
                 if log_dt is None:
                     continue
                 if criteria.date_start and log_dt < criteria.date_start:
@@ -200,9 +253,9 @@ class LogEngine:
     def export_csv(self, filepath: str):
         with open(filepath, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(self.columns)
+            writer.writerow([self._csv_safe(c) for c in self.columns])
             for log in self.filtered_logs:
-                writer.writerow([log.get(c, '') for c in self.columns])
+                writer.writerow([self._csv_safe(log.get(c, '')) for c in self.columns])
 
     def export_json(self, filepath: str):
         with open(filepath, 'w', encoding='utf-8') as f:
@@ -212,7 +265,7 @@ class LogEngine:
     def get_timeline_data(self) -> Dict[str, int]:
         timeline = Counter()
         for log in self.filtered_logs:
-            log_dt = log['_dt'] if '_dt' in log else self.parse_log_datetime(log)
+            log_dt = self._log_dt(log)
             if log_dt:
                 timeline[log_dt.strftime(self._HOUR_FMT)] += 1
         return dict(sorted(timeline.items()))
@@ -221,15 +274,19 @@ class LogEngine:
         counter = Counter(log.get(field, '-') for log in self.filtered_logs)
         return counter.most_common(limit)
 
-    def get_30min_distribution(self) -> Dict[str, int]:
-        intervals = Counter()
+    def get_day_hour_matrix(self) -> Tuple[List[date], List[List[int]]]:
+        counts = Counter()
         for log in self.filtered_logs:
-            log_dt = log['_dt'] if '_dt' in log else self.parse_log_datetime(log)
+            log_dt = self._log_dt(log)
             if log_dt:
-                minute_interval = '00-30' if log_dt.minute < 30 else '30-00'
-                key = f'{log_dt.hour:02d}:{minute_interval}'
-                intervals[key] += 1
-        return dict(sorted(intervals.items()))
+                counts[(log_dt.date(), log_dt.hour)] += 1
+        if not counts:
+            return [], []
+        first = min(d for d, _ in counts)
+        last = max(d for d, _ in counts)
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        matrix = [[counts.get((d, h), 0) for h in range(24)] for d in days]
+        return days, matrix
 
     def get_level_counts(self) -> Counter:
         return Counter(log.get('level', 'unknown') for log in self.filtered_logs)
@@ -240,12 +297,13 @@ class LogEngine:
         )
         return counter.most_common()
 
-    def get_error_time_series(self) -> Dict[str, int]:
+    def get_interval_counts(self, minutes: int = 60, errors_only: bool = False) -> Dict[datetime, int]:
         counter = Counter()
         for log in self.filtered_logs:
-            level = log.get('level', '').lower()
-            if level in ('error', 'critical', 'alert'):
-                dt = log['_dt'] if '_dt' in log else self.parse_log_datetime(log)
-                if dt:
-                    counter[dt.strftime(self._HOUR_FMT)] += 1
+            if errors_only and log.get('level', '').lower() not in CRITICAL_LEVELS:
+                continue
+            dt = self._log_dt(log)
+            if dt:
+                bucket = dt.replace(minute=dt.minute - dt.minute % minutes, second=0, microsecond=0)
+                counter[bucket] += 1
         return dict(sorted(counter.items()))

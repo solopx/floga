@@ -1,7 +1,6 @@
 from collections import Counter, defaultdict
 
-BLOCK_ACTIONS = {'deny', 'block', 'drop', 'blocked', 'denied'}
-CRITICAL_LEVELS = {'critical', 'alert', 'error', 'emerg', 'emergency', 'crit'}
+from log_engine import BLOCK_ACTIONS, CRITICAL_LEVELS
 PORT_SCAN_THRESHOLD = 10
 
 _SERVICE_MAP = {

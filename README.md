@@ -57,7 +57,7 @@ Python 3.x
 
 1. Carregar Logs: Clique no botão "Abrir Log" e selecione um arquivo de log (extensões .log ou .txt).
 2. Busca Geral: Digite termos de pesquisa na barra de busca.
-3. Filtragem por período: Selecione data/hora específicos e marque a checkbox **filtrar por período** para visualizar os logs do intervalo de tempo selecionado.
+3. Filtragem por período: Escolha um atalho em **Período** (Última hora, Últimas 6 horas, Últimas 24 horas, Último dia do log), sempre relativo ao último registro do arquivo. Para um intervalo específico, escolha **Personalizado...** e informe as datas e horas (`HH:MM` ou `HH:MM:SS`). O botão ✕ volta para **Todo o log**.
 4. Clique com o botão direito sobre as linhas para exportar as linhas como texto.
 5. Clique em "Exportar CSV" ou Exportar JSON" para exportar os resultados da busca para os formatos .csv ou .json.
 6. Duplo clique sobre a linha do log abre uma janela com os dados completos da entrada de log.
@@ -72,12 +72,14 @@ O script analisa entrada de logs no formato `key=value`, como por exemplo:
 
 ## Estrutura da aplicação
 
-A aplicação foi dividida em 4 arquivos para melhor manutenção e expansão:
+A aplicação foi dividida em 6 arquivos para melhor manutenção e expansão:
 
 1. **log_engine.py:** Motor de parse de logs, busca e filtros
 2. **ui.py:** Interface gráfica em Tkinter.
 3. **charts.py:** Geração e exibição de gráficos.
-4. **main.py:** Start da aplicação.
+4. **insights.py:** Análises de segurança exibidas no painel Insights.
+5. **theme.py:** Paleta de cores, fontes, cores de severidade e formatação de números, compartilhados pela interface e pelos gráficos.
+6. **main.py:** Start da aplicação.
 
 
 ## Contribuições

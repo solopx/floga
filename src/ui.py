@@ -2,43 +2,52 @@ import os
 import logging
 import threading
 from collections import Counter
-from datetime import datetime, time
+from datetime import datetime
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkcalendar import DateEntry
 
 from typing import Dict, List
 
+import theme
 from log_engine import LogEngine, FilterCriteria
-from charts import ChartsMixin, MATPLOTLIB_AVAILABLE
+from charts import ChartsMixin
 from insights import get_insights
 
 
 class UIStyle:
-    BG_MAIN          = "#F0F2F7"
-    BG_CARD          = "#FFFFFF"
-    BG_TOOLBAR       = "#1E3148"
-    BG_NAV           = "#EAF0F8"
-    BG_STATUS        = "#E4ECF5"
-    BG_BUTTON        = "#2B6CB0"
-    BG_BUTTON_ACTIVE = "#1A56A0"
-    BG_TBTN          = "#2D4A6E"
-    BG_TBTN_ACTIVE   = "#3A5F85"
-    BORDER_COLOR     = "#C8D5E0"
-    SEPARATOR_COLOR  = "#D1DBE8"
-    ACCENT           = BG_BUTTON
-    SUCCESS          = "#276749"
-    WARNING          = "#975A16"
-    DANGER           = "#C53030"
-    FG_MAIN          = "#1A2535"
-    FG_ON_DARK       = "#EDF2F8"
-    FG_MUTED         = "#718096"
-    FG_STATUS        = "#4A5568"
-    FG_BUTTON        = "#FFFFFF"
-    FONT_NORMAL      = ('Segoe UI', 10)
-    FONT_BOLD        = ('Segoe UI', 10, 'bold')
-    FONT_SMALL       = ('Segoe UI', 9)
-    FONT_MONO        = ('Consolas', 10)
+    BG_MAIN          = theme.BG_MAIN
+    BG_CARD          = theme.BG_CARD
+    BG_ROW_ALT       = theme.BG_ROW_ALT
+    BG_TOOLBAR       = theme.BG_TOOLBAR
+    BG_NAV           = theme.BG_NAV
+    BG_STATUS        = theme.BG_STATUS
+    BG_BUTTON        = theme.BG_BUTTON
+    BG_BUTTON_ACTIVE = theme.BG_BUTTON_ACTIVE
+    BG_TBTN          = theme.BG_TBTN
+    BG_TBTN_ACTIVE   = theme.BG_TBTN_ACTIVE
+    BG_INVALID       = theme.BG_INVALID
+    BG_HIGHLIGHT     = theme.BG_HIGHLIGHT
+    BORDER_COLOR     = theme.BORDER_COLOR
+    SEPARATOR_COLOR  = theme.SEPARATOR_COLOR
+    ACCENT           = theme.ACCENT
+    DANGER           = theme.DANGER
+    FG_MAIN          = theme.FG_MAIN
+    FG_ON_DARK       = theme.FG_ON_DARK
+    FG_ON_DARK_MUTED = theme.FG_ON_DARK_MUTED
+    FG_MUTED         = theme.FG_MUTED
+    FG_STATUS        = theme.FG_STATUS
+    FG_BUTTON        = theme.FG_BUTTON
+    FONT_NORMAL      = theme.FONT_NORMAL
+    FONT_BOLD        = theme.FONT_BOLD
+    FONT_SMALL       = theme.FONT_SMALL
+    FONT_SMALL_BOLD  = theme.FONT_SMALL_BOLD
+    FONT_CAPTION     = theme.FONT_CAPTION
+    FONT_TINY        = theme.FONT_TINY
+    FONT_TITLE       = theme.FONT_TITLE
+    FONT_METRIC      = theme.FONT_METRIC
+    FONT_MONO        = theme.FONT_MONO
+    FONT_MONO_BOLD   = theme.FONT_MONO_BOLD
 
     @staticmethod
     def apply_ttk_styles():
@@ -61,23 +70,81 @@ class UIStyle:
         )
         style.configure(
             "Treeview.Heading",
-            background="#EDF2F8",
+            background=theme.BG_HEADING,
             foreground=UIStyle.FG_MAIN,
             font=UIStyle.FONT_BOLD,
             relief=tk.FLAT,
+            bordercolor=UIStyle.BORDER_COLOR,
+            padding=(6, 4),
         )
         style.map(
             "Treeview.Heading",
-            background=[("active", "#DDE7F2")],
+            background=[("active", theme.BG_HEADING_HOVER)],
         )
-        style.configure(
-            "TSpinbox",
+
+        field = dict(
+            fieldbackground=UIStyle.BG_CARD,
             background=UIStyle.BG_CARD,
             foreground=UIStyle.FG_MAIN,
-            fieldbackground=UIStyle.BG_CARD,
-            insertcolor=UIStyle.FG_MAIN,
+            bordercolor=UIStyle.BORDER_COLOR,
+            lightcolor=UIStyle.BG_CARD,
+            darkcolor=UIStyle.BG_CARD,
             arrowcolor=UIStyle.FG_MUTED,
+            insertcolor=UIStyle.FG_MAIN,
+            padding=(4, 2),
         )
+        field_map = dict(
+            fieldbackground=[("readonly", UIStyle.BG_CARD), ("disabled", UIStyle.BG_MAIN)],
+            foreground=[("disabled", UIStyle.FG_MUTED)],
+            bordercolor=[("focus", UIStyle.ACCENT)],
+            lightcolor=[("focus", UIStyle.BG_CARD)],
+            darkcolor=[("focus", UIStyle.BG_CARD)],
+            arrowcolor=[("disabled", UIStyle.BORDER_COLOR)],
+            background=[("active", UIStyle.BG_CARD), ("pressed", UIStyle.BG_CARD)],
+            selectbackground=[("readonly", UIStyle.BG_CARD)],
+            selectforeground=[("readonly", UIStyle.FG_MAIN)],
+        )
+        for name in ("TCombobox", "DateEntry"):
+            style.configure(name, **field)
+            style.map(name, **field_map)
+
+        for orient in ("Vertical", "Horizontal"):
+            name = f"{orient}.TScrollbar"
+            style.configure(
+                name,
+                troughcolor=UIStyle.BG_MAIN,
+                background=theme.SCROLL_THUMB,
+                bordercolor=UIStyle.BG_MAIN,
+                lightcolor=theme.SCROLL_THUMB,
+                darkcolor=theme.SCROLL_THUMB,
+                arrowcolor=UIStyle.FG_MUTED,
+                gripcount=0,
+                arrowsize=12,
+            )
+            style.map(
+                name,
+                background=[("active", theme.SCROLL_THUMB_HOVER)],
+                lightcolor=[("active", theme.SCROLL_THUMB_HOVER)],
+                darkcolor=[("active", theme.SCROLL_THUMB_HOVER)],
+            )
+
+        style.configure(
+            "Sidebar.Horizontal.TProgressbar",
+            troughcolor=UIStyle.BG_TBTN,
+            background=UIStyle.ACCENT,
+            bordercolor=UIStyle.BG_TOOLBAR,
+            lightcolor=UIStyle.ACCENT,
+            darkcolor=UIStyle.ACCENT,
+            thickness=6,
+        )
+
+    @staticmethod
+    def setup_root_options(root):
+        root.option_add('*TCombobox*Listbox.font', UIStyle.FONT_NORMAL)
+        root.option_add('*TCombobox*Listbox.background', UIStyle.BG_CARD)
+        root.option_add('*TCombobox*Listbox.foreground', UIStyle.FG_MAIN)
+        root.option_add('*TCombobox*Listbox.selectBackground', UIStyle.ACCENT)
+        root.option_add('*TCombobox*Listbox.selectForeground', UIStyle.FG_BUTTON)
 
     @staticmethod
     def create_button(parent, text, command, **kwargs):
@@ -91,21 +158,42 @@ class UIStyle:
             activebackground=UIStyle.BG_BUTTON_ACTIVE,
             activeforeground=UIStyle.FG_BUTTON,
             padx=12, pady=6,
+            bd=0,
             **kwargs
         )
 
     @staticmethod
-    def create_toolbar_button(parent, text, command, **kwargs):
+    def create_toolbar_button(parent, text, command=None, **kwargs):
         return tk.Button(
             parent, text=text, command=command,
-            bg=UIStyle.BG_TBTN,
+            bg=UIStyle.BG_TBTN_ACTIVE,
             fg=UIStyle.FG_ON_DARK,
             font=UIStyle.FONT_NORMAL,
             relief=tk.FLAT,
             cursor='hand2',
-            activebackground=UIStyle.BG_TBTN_ACTIVE,
+            activebackground=UIStyle.BG_TBTN,
             activeforeground=UIStyle.FG_ON_DARK,
-            padx=12, pady=6,
+            padx=10, pady=4,
+            bd=0,
+            **kwargs
+        )
+
+    @staticmethod
+    def create_page_button(parent, text, command=None, **kwargs):
+        return tk.Button(
+            parent, text=text, command=command,
+            bg=UIStyle.BG_CARD,
+            fg=UIStyle.ACCENT,
+            font=UIStyle.FONT_BOLD,
+            relief=tk.FLAT,
+            cursor='hand2',
+            activebackground=UIStyle.BG_STATUS,
+            activeforeground=UIStyle.BG_BUTTON_ACTIVE,
+            disabledforeground=UIStyle.BORDER_COLOR,
+            highlightthickness=1,
+            highlightbackground=UIStyle.BORDER_COLOR,
+            highlightcolor=UIStyle.ACCENT,
+            padx=10, pady=2,
             bd=0,
             **kwargs
         )
@@ -123,23 +211,54 @@ class UIStyle:
         )
 
     @staticmethod
+    def create_caption(parent, text, bg=None):
+        return tk.Label(
+            parent, text=text.upper(),
+            bg=bg if bg is not None else UIStyle.BG_CARD,
+            fg=UIStyle.FG_MUTED,
+            font=UIStyle.FONT_CAPTION,
+        )
+
+    @staticmethod
     def create_entry(parent, textvariable, width=30, **kwargs):
-        return tk.Entry(
-            parent,
-            textvariable=textvariable,
+        options = dict(
             font=UIStyle.FONT_NORMAL,
             bg=UIStyle.BG_CARD,
             fg=UIStyle.FG_MAIN,
             insertbackground=UIStyle.FG_MAIN,
-            relief=tk.SOLID,
-            bd=1,
+            relief=tk.FLAT,
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=UIStyle.BORDER_COLOR,
+            highlightcolor=UIStyle.ACCENT,
             width=width,
-            **kwargs
         )
+        options.update(kwargs)
+        return tk.Entry(parent, textvariable=textvariable, **options)
 
     @staticmethod
     def create_frame(parent, **kwargs):
         return tk.Frame(parent, bg=UIStyle.BG_MAIN, **kwargs)
+
+    @staticmethod
+    def create_dialog_header(win, text):
+        header = tk.Frame(win, bg=UIStyle.BG_TOOLBAR, pady=14, padx=16)
+        header.pack(fill=tk.X)
+        tk.Label(
+            header, text=text,
+            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
+            font=UIStyle.FONT_BOLD,
+        ).pack(anchor='w')
+        return header
+
+    @staticmethod
+    def create_dialog_footer(win, close_command):
+        footer = tk.Frame(win, bg=UIStyle.BG_STATUS, pady=6)
+        footer.pack(fill=tk.X, side=tk.BOTTOM)
+        UIStyle.create_button(footer, 'Fechar', close_command).pack(
+            side=tk.RIGHT, padx=12, pady=2
+        )
+        return footer
 
 
 class SidebarView:
@@ -154,12 +273,12 @@ class SidebarView:
         tk.Label(
             header, text='FLogA',
             bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
-            font=('Segoe UI', 13, 'bold'),
+            font=UIStyle.FONT_TITLE,
         ).pack(anchor='w')
         tk.Label(
             header, text='Fortinet Log Analyzer',
-            bg=UIStyle.BG_TOOLBAR, fg='#6B8CAE',
-            font=('Segoe UI', 8),
+            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK_MUTED,
+            font=UIStyle.FONT_TINY,
         ).pack(anchor='w')
 
         tk.Frame(self.frame, bg=UIStyle.BG_TBTN_ACTIVE, height=1).pack(fill=tk.X)
@@ -187,7 +306,8 @@ class SidebarView:
         )
 
         self.progress = ttk.Progressbar(
-            self.frame, orient=tk.HORIZONTAL, mode='determinate'
+            self.frame, orient=tk.HORIZONTAL, mode='determinate',
+            style='Sidebar.Horizontal.TProgressbar',
         )
         self.progress.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(0, 8))
 
@@ -195,7 +315,7 @@ class SidebarView:
         footer.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Label(
             footer, text='V2',
-            bg=UIStyle.BG_TOOLBAR, fg='#6B8CAE',
+            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK_MUTED,
             font=UIStyle.FONT_SMALL,
         ).pack(anchor='w')
 
@@ -214,12 +334,32 @@ class SidebarView:
             bd=0,
         )
         btn.pack(fill=tk.X)
-        btn.bind('<Enter>', lambda e: btn.config(bg=UIStyle.BG_TBTN_ACTIVE))
-        btn.bind('<Leave>', lambda e: btn.config(bg=UIStyle.BG_TOOLBAR))
+        btn.active = False
+        btn.bind('<Enter>', lambda e: btn.active or btn.config(bg=UIStyle.BG_TBTN_ACTIVE))
+        btn.bind('<Leave>', lambda e: btn.active or btn.config(bg=UIStyle.BG_TOOLBAR))
         return btn
+
+    @staticmethod
+    def set_active(btn, active: bool):
+        btn.active = active
+        if active:
+            btn.config(bg=UIStyle.ACCENT, fg=UIStyle.FG_BUTTON,
+                       activebackground=UIStyle.ACCENT, activeforeground=UIStyle.FG_BUTTON)
+        else:
+            btn.config(bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
+                       activebackground=UIStyle.BG_TBTN_ACTIVE,
+                       activeforeground=UIStyle.FG_ON_DARK)
 
 
 class FilterView:
+    PERIOD_ALL    = 'Todo o log'
+    PERIOD_CUSTOM = 'Personalizado...'
+    PERIOD_PRESETS = {
+        'Última hora':       'last_1h',
+        'Últimas 6 horas':   'last_6h',
+        'Últimas 24 horas':  'last_24h',
+        'Último dia do log': 'last_day',
+    }
     def __init__(self, parent):
         self.frame = tk.Frame(
             parent, bg=UIStyle.BG_CARD,
@@ -236,54 +376,65 @@ class FilterView:
         ).grid(row=0, column=0, sticky='w', pady=(0, 4))
 
         UIStyle.create_label(
-            grid, 'Data/Hora Inicial', bold=True, bg=UIStyle.BG_CARD
-        ).grid(row=0, column=2, sticky='w', padx=(12, 0), pady=(0, 4))
-
-        UIStyle.create_label(
-            grid, 'Data/Hora Final', bold=True, bg=UIStyle.BG_CARD
-        ).grid(row=0, column=4, sticky='w', padx=(12, 0), pady=(0, 4))
+            grid, 'Período', bold=True, bg=UIStyle.BG_CARD
+        ).grid(row=0, column=2, sticky='w', pady=(0, 4))
 
         self.search_var = tk.StringVar()
         self.search_entry = UIStyle.create_entry(grid, self.search_var, width=50)
         self.search_entry.grid(row=1, column=0, sticky='ew', ipady=4)
 
-        self._vsep(grid, column=1)
-        self._vsep(grid, column=3)
-
-        self.date_start, self.hour_start, self.min_start, self.sec_start = \
-            self._create_datetime_controls(grid, row=1, column=2, default_time='00:00:00')
-
-        self.date_end, self.hour_end, self.min_end, self.sec_end = \
-            self._create_datetime_controls(grid, row=1, column=4, default_time='23:59:59')
-
-        ctrl = tk.Frame(grid, bg=UIStyle.BG_CARD)
-        ctrl.grid(row=0, column=5, rowspan=2, sticky='ns', padx=(16, 0))
-
-        self.datetime_enabled = tk.BooleanVar(value=False)
-        tk.Checkbutton(
-            ctrl, text='Filtrar por periodo',
-            variable=self.datetime_enabled,
-            bg=UIStyle.BG_CARD,
-            fg=UIStyle.FG_MAIN,
-            activebackground=UIStyle.BG_CARD,
-            selectcolor=UIStyle.BG_CARD,
-            font=UIStyle.FONT_NORMAL,
-        ).pack(anchor='w', pady=(0, 6))
-
-        self.btn_clear = UIStyle.create_button(ctrl, 'Limpar Filtros', None)
-        self.btn_clear.pack(fill=tk.X)
-
-    def _vsep(self, parent, column):
         tk.Frame(
-            parent, bg=UIStyle.SEPARATOR_COLOR, width=1
-        ).grid(row=0, column=column, rowspan=2, sticky='ns', padx=10)
+            grid, bg=UIStyle.SEPARATOR_COLOR, width=1
+        ).grid(row=0, column=1, rowspan=2, sticky='ns', padx=12)
 
-    def _create_datetime_controls(self, parent, row, column, default_time):
-        container = tk.Frame(parent, bg=UIStyle.BG_CARD)
-        container.grid(row=row, column=column, sticky='w', padx=(12, 0))
+        self.period_var = tk.StringVar(value=self.PERIOD_ALL)
+        self.period_combo = ttk.Combobox(
+            grid, textvariable=self.period_var,
+            values=[self.PERIOD_ALL, *self.PERIOD_PRESETS, self.PERIOD_CUSTOM],
+            state='readonly', width=18,
+            font=UIStyle.FONT_NORMAL,
+        )
+        self.period_combo.grid(row=1, column=2, sticky='w', ipady=3)
+        self.period_combo.config(state=tk.DISABLED)
+
+        self.btn_clear = UIStyle.create_button(grid, 'Limpar Filtros', None)
+        self.btn_clear.grid(row=1, column=3, sticky='e', padx=(12, 0))
+
+        self.custom_frame = tk.Frame(grid, bg=UIStyle.BG_CARD)
+        self.custom_frame.grid(row=2, column=0, columnspan=4, sticky='w', pady=(10, 0))
+
+        self.date_start, self.time_start_var, self.time_start_entry = \
+            self._create_datetime_controls(self.custom_frame, 'De', '00:00')
+
+        tk.Frame(self.custom_frame, bg=UIStyle.BG_CARD, width=16).pack(side=tk.LEFT)
+
+        self.date_end, self.time_end_var, self.time_end_entry = \
+            self._create_datetime_controls(self.custom_frame, 'Até', '23:59')
+
+        self.btn_period_reset = tk.Button(
+            self.custom_frame, text='✕',
+            bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
+            activebackground=UIStyle.BG_NAV,
+            activeforeground=UIStyle.DANGER,
+            font=UIStyle.FONT_BOLD,
+            relief=tk.FLAT, bd=0, cursor='hand2', padx=8,
+        )
+        self.btn_period_reset.pack(side=tk.LEFT, padx=(12, 0))
+
+        UIStyle.create_label(
+            self.custom_frame, 'Hora: HH:MM ou HH:MM:SS',
+            font=UIStyle.FONT_SMALL, bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
+        ).pack(side=tk.LEFT, padx=(12, 0))
+
+        self.show_custom(False)
+
+    def _create_datetime_controls(self, parent, label, default_time):
+        UIStyle.create_label(
+            parent, label, bold=True, bg=UIStyle.BG_CARD
+        ).pack(side=tk.LEFT, padx=(0, 6))
 
         date_entry = DateEntry(
-            container, width=11, date_pattern='yyyy-mm-dd',
+            parent, width=11, date_pattern='yyyy-mm-dd',
             background=UIStyle.BG_BUTTON,
             foreground=UIStyle.FG_BUTTON,
             borderwidth=1,
@@ -301,38 +452,20 @@ class FilterView:
         )
         date_entry.pack(side=tk.LEFT, ipady=3)
 
-        tk.Frame(container, bg=UIStyle.BG_CARD, width=8).pack(side=tk.LEFT)
+        time_var = tk.StringVar(value=default_time)
+        time_entry = UIStyle.create_entry(parent, time_var, width=8, justify='center')
+        time_entry.pack(side=tk.LEFT, padx=(6, 0), ipady=4)
 
-        h, m, s = default_time.split(':')
+        return date_entry, time_var, time_entry
 
-        hour = ttk.Spinbox(container, from_=0, to=23, width=3,
-                           format='%02.0f', font=UIStyle.FONT_NORMAL)
-        hour.set(h)
-        hour.pack(side=tk.LEFT, ipady=3)
+    def show_custom(self, visible: bool):
+        if visible:
+            self.custom_frame.grid()
+        else:
+            self.custom_frame.grid_remove()
 
-        self._time_sep(container)
-
-        minute = ttk.Spinbox(container, from_=0, to=59, width=3,
-                             format='%02.0f', font=UIStyle.FONT_NORMAL)
-        minute.set(m)
-        minute.pack(side=tk.LEFT, ipady=3)
-
-        self._time_sep(container)
-
-        second = ttk.Spinbox(container, from_=0, to=59, width=3,
-                             format='%02.0f', font=UIStyle.FONT_NORMAL)
-        second.set(s)
-        second.pack(side=tk.LEFT, ipady=3)
-
-        return date_entry, hour, minute, second
-
-    def _time_sep(self, container):
-        tk.Label(
-            container, text=':',
-            bg=UIStyle.BG_CARD,
-            fg=UIStyle.FG_MUTED,
-            font=UIStyle.FONT_BOLD,
-        ).pack(side=tk.LEFT, padx=1)
+    def mark_time_valid(self, entry: tk.Entry, valid: bool):
+        entry.config(bg=UIStyle.BG_CARD if valid else UIStyle.BG_INVALID)
 
 
 class TableView:
@@ -343,13 +476,10 @@ class TableView:
         container.pack(fill=tk.BOTH, expand=True)
 
         self.tree = ttk.Treeview(container, show='headings', selectmode='extended')
-        self.tree.tag_configure('critical', background="#FFE4E4", foreground="#9B2C2C")
-        self.tree.tag_configure('warning',  background="#FEF3C7", foreground="#92400E")
-        self.tree.tag_configure('notice',   background="#FDE8D8", foreground="#9A3412")
-        self.tree.tag_configure('success',  background="#D1FAE5", foreground="#065F46")
-        self.tree.tag_configure('info',     background="#DBEAFE", foreground="#1E40AF")
+        for cls, colors in theme.SEVERITY.items():
+            self.tree.tag_configure(cls, background=colors['row_bg'], foreground=colors['row_fg'])
         self.tree.tag_configure('evenrow',  background=UIStyle.BG_CARD)
-        self.tree.tag_configure('oddrow',   background="#F7FAFC")
+        self.tree.tag_configure('oddrow',   background=UIStyle.BG_ROW_ALT)
 
         self.vsb = ttk.Scrollbar(container, orient='vertical',   command=self.tree.yview)
         self.hsb = ttk.Scrollbar(container, orient='horizontal', command=self.tree.xview)
@@ -364,23 +494,6 @@ class TableView:
 
 
 class MetricsView:
-    _LEVEL_COLORS = {
-        'critical': '#C53030', 'alert': '#C53030', 'error': '#C53030',
-        'emerg': '#C53030', 'emergency': '#C53030', 'crit': '#C53030',
-        'high': '#E53E3E',
-        'warning': '#D97706',
-        'medium': '#DD6B20',
-        'notice': '#CA8A04',
-        'low': '#65A30D',
-        'info': '#2B6CB0', 'information': '#2B6CB0', 'debug': '#718096',
-    }
-    _LEVEL_ORDER = [
-        'critical', 'alert', 'error', 'emerg', 'emergency', 'crit',
-        'high', 'warning', 'medium', 'notice', 'low',
-        'info', 'information', 'debug',
-    ]
-    _FALLBACK_PALETTE = ['#6B46C1', '#B83280', '#0694A2', '#65A30D', '#1C64F2']
-
     def __init__(self, parent):
         self.frame = tk.Frame(parent, bg=UIStyle.BG_CARD, width=220)
         self.frame.pack_propagate(False)
@@ -388,11 +501,7 @@ class MetricsView:
         body = tk.Frame(self.frame, bg=UIStyle.BG_CARD, padx=12, pady=12)
         body.pack(fill=tk.BOTH, expand=True)
 
-        tk.Label(
-            body, text='SEVERIDADE DOS EVENTOS',
-            bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
-            font=('Segoe UI', 8, 'bold'),
-        ).pack(anchor='w', pady=(0, 8))
+        UIStyle.create_caption(body, 'Severidade dos eventos').pack(anchor='w', pady=(0, 8))
 
         self._severity_frame = tk.Frame(body, bg=UIStyle.BG_CARD)
         self._severity_frame.pack(fill=tk.X)
@@ -401,36 +510,23 @@ class MetricsView:
 
         tk.Frame(body, bg=UIStyle.BORDER_COLOR, height=1).pack(fill=tk.X, pady=12)
 
-        tk.Label(
-            body, text='PRINCIPAIS ORIGENS',
-            bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
-            font=('Segoe UI', 8, 'bold'),
-        ).pack(anchor='w', pady=(0, 6))
+        UIStyle.create_caption(body, 'Principais origens').pack(anchor='w', pady=(0, 6))
 
         self._origins_frame = tk.Frame(body, bg=UIStyle.BG_CARD)
         self._origins_frame.pack(fill=tk.X)
 
         tk.Frame(body, bg=UIStyle.BORDER_COLOR, height=1).pack(fill=tk.X, pady=12)
 
-        tk.Label(
-            body, text='PRINCIPAIS DESTINOS',
-            bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
-            font=('Segoe UI', 8, 'bold'),
-        ).pack(anchor='w', pady=(0, 6))
+        UIStyle.create_caption(body, 'Principais destinos').pack(anchor='w', pady=(0, 6))
 
         self._dstips_frame = tk.Frame(body, bg=UIStyle.BG_CARD)
         self._dstips_frame.pack(fill=tk.X)
 
     def _sort_levels(self, levels):
-        order_map = {lvl: i for i, lvl in enumerate(self._LEVEL_ORDER)}
-        known = sorted([l for l in levels if l in order_map], key=lambda l: order_map[l])
-        unknown = sorted([l for l in levels if l not in order_map])
-        return known + unknown
+        return theme.sort_levels(levels)
 
     def _color_for(self, level, index):
-        if level in self._LEVEL_COLORS:
-            return self._LEVEL_COLORS[level]
-        return self._FALLBACK_PALETTE[index % len(self._FALLBACK_PALETTE)]
+        return theme.level_color(level, index)
 
     def _rebuild_severity_cards(self, sorted_levels):
         for w in self._severity_frame.winfo_children():
@@ -455,12 +551,12 @@ class MetricsView:
         tk.Label(
             info, text=name,
             bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
-            font=('Segoe UI', 8, 'bold'),
+            font=UIStyle.FONT_CAPTION,
         ).pack(anchor='w')
         tk.Label(
             info, textvariable=var,
             bg=UIStyle.BG_CARD, fg=UIStyle.FG_MAIN,
-            font=('Segoe UI', 14, 'bold'),
+            font=UIStyle.FONT_METRIC,
         ).pack(anchor='w')
 
     def update(self, logs):
@@ -487,7 +583,7 @@ class MetricsView:
             self._rebuild_severity_cards(sorted_levels)
 
         for level, var in self._level_vars.items():
-            var.set(f'{level_counter.get(level, 0):,}')
+            var.set(theme.fmt_int(level_counter.get(level, 0)))
 
         self._populate_ip_list(self._origins_frame, srcip_counter)
         self._populate_ip_list(self._dstips_frame, dstip_counter)
@@ -504,9 +600,9 @@ class MetricsView:
                 font=UIStyle.FONT_SMALL, anchor='w',
             ).pack(side=tk.LEFT)
             tk.Label(
-                row, text=f'{count:,}',
+                row, text=theme.fmt_int(count),
                 bg=UIStyle.BG_CARD, fg=UIStyle.ACCENT,
-                font=('Segoe UI', 9, 'bold'),
+                font=UIStyle.FONT_SMALL_BOLD,
             ).pack(side=tk.RIGHT)
 
 
@@ -514,27 +610,18 @@ class NavigationView:
     def __init__(self, parent):
         self.frame = tk.Frame(parent, bg=UIStyle.BG_NAV)
 
-        self.btn_first = UIStyle.create_button(self.frame, '|◀', None)
-        self.btn_first.pack(side=tk.LEFT, padx=(8, 2), pady=5)
+        self.btn_first = UIStyle.create_page_button(self.frame, '|◀')
+        self.btn_first.pack(side=tk.LEFT, padx=(8, 2), pady=6)
 
-        self.btn_prev = UIStyle.create_button(self.frame, '◀', None)
-        self.btn_prev.pack(side=tk.LEFT, padx=2, pady=5)
+        self.btn_prev = UIStyle.create_page_button(self.frame, '◀')
+        self.btn_prev.pack(side=tk.LEFT, padx=2, pady=6)
 
         self.page_var = tk.StringVar(value='1')
-        self.page_entry = tk.Entry(
-            self.frame,
-            textvariable=self.page_var,
-            width=4,
-            justify='center',
-            font=UIStyle.FONT_BOLD,
-            bg=UIStyle.BG_CARD,
-            fg=UIStyle.FG_MAIN,
-            relief=tk.FLAT,
-            bd=1,
-            highlightthickness=1,
-            highlightbackground=UIStyle.BORDER_COLOR,
+        self.page_entry = UIStyle.create_entry(
+            self.frame, self.page_var, width=4,
+            justify='center', font=UIStyle.FONT_BOLD,
         )
-        self.page_entry.pack(side=tk.LEFT, padx=(8, 2), pady=5, ipady=3)
+        self.page_entry.pack(side=tk.LEFT, padx=(8, 2), pady=6, ipady=3)
 
         self.total_label = tk.Label(
             self.frame,
@@ -545,11 +632,11 @@ class NavigationView:
         )
         self.total_label.pack(side=tk.LEFT, padx=(2, 8))
 
-        self.btn_next = UIStyle.create_button(self.frame, '▶', None)
-        self.btn_next.pack(side=tk.LEFT, padx=2, pady=5)
+        self.btn_next = UIStyle.create_page_button(self.frame, '▶')
+        self.btn_next.pack(side=tk.LEFT, padx=2, pady=6)
 
-        self.btn_last = UIStyle.create_button(self.frame, '▶|', None)
-        self.btn_last.pack(side=tk.LEFT, padx=(2, 8), pady=5)
+        self.btn_last = UIStyle.create_page_button(self.frame, '▶|')
+        self.btn_last.pack(side=tk.LEFT, padx=(2, 8), pady=6)
 
 
 class StatusView:
@@ -587,29 +674,13 @@ class GroupByView:
         tk.Label(
             bar,
             text='Duplo clique para filtrar pelos logs do item selecionado',
-            bg=UIStyle.BG_TOOLBAR, fg='#6B8CAE',
+            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK_MUTED,
             font=UIStyle.FONT_SMALL,
         ).pack(side=tk.LEFT, padx=(16, 0))
-        self.btn_close = tk.Button(
-            bar, text='← Voltar',
-            bg=UIStyle.BG_TBTN_ACTIVE, fg=UIStyle.FG_ON_DARK,
-            font=UIStyle.FONT_NORMAL,
-            relief=tk.FLAT, cursor='hand2',
-            activebackground=UIStyle.BG_TOOLBAR,
-            activeforeground=UIStyle.FG_ON_DARK,
-            padx=10, pady=4, bd=0,
-        )
-        self.btn_close.pack(side=tk.RIGHT, padx=(8, 0))
-        self.btn_clear = tk.Button(
-            bar, text='Limpar',
-            bg=UIStyle.BG_TBTN_ACTIVE, fg=UIStyle.FG_ON_DARK,
-            font=UIStyle.FONT_NORMAL,
-            relief=tk.FLAT, cursor='hand2',
-            activebackground=UIStyle.BG_TOOLBAR,
-            activeforeground=UIStyle.FG_ON_DARK,
-            padx=10, pady=4, bd=0,
-        )
-        self.btn_clear.pack(side=tk.RIGHT, padx=(0, 4))
+        self.btn_close = UIStyle.create_toolbar_button(bar, '← Voltar')
+        self.btn_close.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_clear = UIStyle.create_toolbar_button(bar, 'Limpar')
+        self.btn_clear.pack(side=tk.RIGHT, padx=(4, 0))
 
         container = tk.Frame(self.frame, bg=UIStyle.BG_MAIN)
         container.pack(fill=tk.BOTH, expand=True)
@@ -620,8 +691,8 @@ class GroupByView:
             container, columns=('value', 'count'),
             show='headings', selectmode='browse',
         )
-        self.tree.tag_configure('evenrow', background='#FFFFFF')
-        self.tree.tag_configure('oddrow',  background='#F7FAFC')
+        self.tree.tag_configure('evenrow', background=UIStyle.BG_CARD)
+        self.tree.tag_configure('oddrow',  background=UIStyle.BG_ROW_ALT)
 
         vsb = ttk.Scrollbar(container, orient='vertical',   command=self.tree.yview)
         hsb = ttk.Scrollbar(container, orient='horizontal', command=self.tree.xview)
@@ -633,13 +704,13 @@ class GroupByView:
 
     def populate(self, field: str, rows: list):
         self.tree.delete(*self.tree.get_children())
-        self.tree.heading('value', text=field.upper())
-        self.tree.heading('count', text='TOTAL')
+        self.tree.heading('value', text=field.upper(), anchor='w')
+        self.tree.heading('count', text='TOTAL', anchor='e')
         self.tree.column('value', width=400, anchor='w', stretch=True)
         self.tree.column('count', width=100, anchor='e', stretch=False)
         for i, (val, count) in enumerate(rows):
             tag = 'evenrow' if i % 2 == 0 else 'oddrow'
-            self.tree.insert('', tk.END, values=(val, f'{count:,}'), tags=(tag,))
+            self.tree.insert('', tk.END, values=(val, theme.fmt_int(count)), tags=(tag,))
 
 
 class InsightsView:
@@ -654,14 +725,8 @@ class InsightsView:
             font=UIStyle.FONT_BOLD,
         ).pack(side=tk.LEFT)
 
-        btn_kwargs = dict(
-            bg=UIStyle.BG_TBTN_ACTIVE, fg=UIStyle.FG_ON_DARK,
-            font=UIStyle.FONT_NORMAL, relief=tk.FLAT, cursor='hand2',
-            activebackground=UIStyle.BG_TOOLBAR, activeforeground=UIStyle.FG_ON_DARK,
-            padx=10, pady=4, bd=0,
-        )
-        self.btn_close   = tk.Button(bar, text='← Voltar',   **btn_kwargs)
-        self.btn_refresh = tk.Button(bar, text='Atualizar',  **btn_kwargs)
+        self.btn_close   = UIStyle.create_toolbar_button(bar, '← Voltar')
+        self.btn_refresh = UIStyle.create_toolbar_button(bar, 'Atualizar')
         self.btn_close.pack(side=tk.RIGHT, padx=(4, 0))
         self.btn_refresh.pack(side=tk.RIGHT, padx=(4, 0))
 
@@ -687,8 +752,8 @@ class InsightsView:
         vsb.grid(row=0, column=1, sticky='ns')
 
         self._text.tag_configure('title',
-            font=(UIStyle.FONT_BOLD[0], UIStyle.FONT_BOLD[1], 'bold'),
-            foreground=UIStyle.ACCENT,
+            font=UIStyle.FONT_BOLD,
+            foreground=UIStyle.FG_MAIN,
             spacing1=10, spacing3=4,
         )
         self._text.tag_configure('body',
@@ -723,50 +788,50 @@ class InsightsView:
             self._text.config(state=tk.DISABLED)
             return
 
-        self._w('RESUMO GERAL\n', 'title')
+        self._w('Resumo Geral\n', 'title')
         period = s.get('period')
         if period:
             self._w(f'  Período: {period[0]}  →  {period[1]}\n', 'body')
-        self._w(f'  Total de registros analisados: {total:,}\n', 'body')
+        self._w(f'  Total de registros analisados: {theme.fmt_int(total)}\n', 'body')
         block_pct = s.get('block_pct', 0)
         block_count = s.get('block_count', 0)
         tag = 'warn' if block_pct > 30 else 'body'
-        self._w(f'  Ações de bloqueio: {block_count:,} ({block_pct:.1f}% do total)\n', tag)
+        self._w(f'  Ações de bloqueio: {theme.fmt_int(block_count)} ({theme.fmt_pct(block_pct)} do total)\n', tag)
 
         self._w('─' * 60 + '\n', 'sep')
-        self._w('TIPOS DE TRÁFEGO\n', 'title')
+        self._w('Tipos de Tráfego\n', 'title')
         traffic = insights.get('traffic_types', [])
         if traffic:
             for label, count, desc in traffic:
                 suffix = f'  ({desc})' if desc else ''
-                self._w(f'  {label:<18} {count:>8,} entradas{suffix}\n', 'body')
+                self._w(f'  {label:<18} {theme.fmt_int(count):>8} entradas{suffix}\n', 'body')
         else:
             self._w('  Campos service/dstport/proto não encontrados nos logs.\n', 'muted')
 
         self._w('─' * 60 + '\n', 'sep')
-        self._w('CONCENTRAÇÃO DE BLOQUEIOS\n', 'title')
+        self._w('Concentração de Bloqueios\n', 'title')
         blockers = insights.get('top_blockers', [])
         if blockers:
             for b in blockers:
                 tag = 'warn' if b['pct'] > 20 else 'body'
-                self._w(f'  {b["ip"]}  —  {b["count"]:,} bloqueios  ({b["pct"]:.1f}%)\n', tag)
+                self._w(f'  {b["ip"]}  —  {theme.fmt_int(b["count"])} bloqueios  ({theme.fmt_pct(b["pct"])})\n', tag)
         else:
             self._w('  Nenhuma ação de bloqueio encontrada.\n', 'muted')
 
         self._w('─' * 60 + '\n', 'sep')
-        self._w('PICO DE VOLUME\n', 'title')
+        self._w('Pico de Volume\n', 'title')
         peak = insights.get('peak_hour', {})
         if peak:
             diff = peak.get('diff_pct', 0)
             tag = 'warn' if diff > 100 else 'body'
             self._w(f'  Hora de pico: {peak["hour"]}\n', 'body')
-            self._w(f'  Volume: {peak["count"]:,} logs  '
-                    f'(+{diff:.0f}% acima da média de {peak["avg"]:.0f})\n', tag)
+            self._w(f'  Volume: {theme.fmt_int(peak["count"])} logs  '
+                    f'(+{theme.fmt_pct(diff, 0)} acima da média de {theme.fmt_int(round(peak["avg"]))})\n', tag)
         else:
             self._w('  Dados insuficientes para análise de pico.\n', 'muted')
 
         self._w('─' * 60 + '\n', 'sep')
-        self._w('SERVIÇOS INCOMUNS EM BLOQUEIOS\n', 'title')
+        self._w('Serviços Incomuns em Bloqueios\n', 'title')
         unusual = insights.get('unusual_services', [])
         if unusual:
             self._w('  Serviços fora do top-10 detectados em ações de bloqueio:\n', 'body')
@@ -776,27 +841,27 @@ class InsightsView:
             self._w('  Nenhum serviço incomum detectado.\n', 'muted')
 
         self._w('─' * 60 + '\n', 'sep')
-        self._w('SUSPEITOS DE PORT SCAN\n', 'title')
+        self._w('Suspeitos de Port Scan\n', 'title')
         suspects = insights.get('port_scan', [])
         if suspects:
             self._w('  IPs com ≥10 portas de destino distintas:\n', 'body')
             for ip, ports in suspects:
-                self._w(f'  • {ip}  —  {ports} portas distintas\n', 'warn')
+                self._w(f'  • {ip}  —  {theme.fmt_int(ports)} portas distintas\n', 'warn')
         else:
             self._w('  Nenhum suspeito de port scan detectado.\n', 'muted')
 
         self._w('─' * 60 + '\n', 'sep')
-        self._w('NÍVEL DE CRITICIDADE\n', 'title')
+        self._w('Nível de Criticidade\n', 'title')
         crit = insights.get('criticality', {})
         pct = crit.get('pct_critical', 0)
         trend = crit.get('trend', '—')
         tag = 'warn' if pct > 10 else 'body'
-        self._w(f'  Eventos críticos/alerta/erro: {pct:.1f}% do total\n', tag)
+        self._w(f'  Eventos críticos/alerta/erro: {theme.fmt_pct(pct)} do total\n', tag)
         trend_tag = 'warn' if trend == 'crescente' else 'body'
         self._w(f'  Tendência: {trend}\n', trend_tag)
         pf = crit.get('pct_first', 0)
         ps = crit.get('pct_second', 0)
-        self._w(f'  (1ª metade do período: {pf:.1f}%  →  2ª metade: {ps:.1f}%)\n', 'muted')
+        self._w(f'  (1ª metade do período: {theme.fmt_pct(pf)}  →  2ª metade: {theme.fmt_pct(ps)})\n', 'muted')
 
         self._text.config(state=tk.DISABLED)
         self._text.yview_moveto(0)
@@ -815,6 +880,7 @@ class FLogAApp(ChartsMixin):
         self.root.configure(bg=UIStyle.BG_MAIN)
 
         UIStyle.apply_ttk_styles()
+        UIStyle.setup_root_options(self.root)
 
         self.engine = LogEngine()
         self.current_page = 0
@@ -824,6 +890,8 @@ class FLogAApp(ChartsMixin):
         self._base_status = 'Pronto'
         self._filter_running = False
         self._pending_criteria = None
+        self._suspend_period_events = False
+        self._active_period = None
         self._groupby_mode = False
         self._insights_mode = False
 
@@ -899,7 +967,7 @@ class FLogAApp(ChartsMixin):
             label='Volume de Logs', command=self._show_volume_chart
         )
         self.sidebar.charts_menu.add_command(
-            label='Heatmap de Logs (30min)', command=self._show_heatmap_chart
+            label='Heatmap Dia × Hora', command=self._show_heatmap_chart
         )
         self.sidebar.charts_menu.add_separator()
         self.sidebar.charts_menu.add_command(
@@ -911,32 +979,27 @@ class FLogAApp(ChartsMixin):
             command=lambda: self._show_top_chart('dstip', 'Top 5 IPs de Destino', 5)
         )
         self.sidebar.charts_menu.add_command(
-            label='Top 5 Acoes',
-            command=lambda: self._show_top_chart('action', 'Top 5 Acoes', 5)
+            label='Top 5 Ações',
+            command=lambda: self._show_top_chart('action', 'Top 5 Ações', 5)
         )
         self.sidebar.charts_menu.add_command(
-            label='Distribuicao de Niveis',
+            label='Distribuição de Níveis',
             command=self._plot_level_distribution
         )
         self.sidebar.charts_menu.add_command(
-            label='Erros/Critical ao Longo do Tempo',
+            label='Erros/Críticos ao Longo do Tempo',
             command=self._plot_error_trend
         )
 
         self.filters.search_var.trace_add('write', self._on_search_change)
         self.filters.btn_clear.config(command=self._clear_filters)
 
+        self.filters.period_combo.bind('<<ComboboxSelected>>', self._on_period_change)
+        self.filters.btn_period_reset.config(command=self._reset_period)
         self.filters.date_start.bind('<<DateEntrySelected>>', self._on_datetime_change)
         self.filters.date_end.bind('<<DateEntrySelected>>',   self._on_datetime_change)
-
-        for spinbox in [
-            self.filters.hour_start, self.filters.min_start, self.filters.sec_start,
-            self.filters.hour_end,   self.filters.min_end,   self.filters.sec_end,
-        ]:
-            for event in ('<KeyRelease>', '<<Increment>>', '<<Decrement>>'):
-                spinbox.bind(event, self._on_datetime_change)
-
-        self.filters.datetime_enabled.trace_add('write', lambda *_: self._apply_filters())
+        self.filters.time_start_var.trace_add('write', self._on_datetime_change)
+        self.filters.time_end_var.trace_add('write', self._on_datetime_change)
 
         self.table.tree.bind('<Double-1>', self._show_details)
         self.table.tree.bind('<Button-3>', self._show_context_menu)
@@ -979,20 +1042,53 @@ class FLogAApp(ChartsMixin):
         for col in self.engine.columns:
             self.sort_state[col] = True
             self.table.tree.heading(
-                col, text=col.upper(),
+                col, text=col.upper(), anchor='w',
                 command=lambda c=col: self._sort_by_column(c)
             )
             width = 320 if col in ['msg', 'logdesc'] else 120
             self.table.tree.column(col, width=width, anchor='w', stretch=False)
 
         self._base_status = (
-            f'{os.path.basename(path)}  |  {total:,} linhas  |  '
-            f'{size / 1024 / 1024:.2f} MB'
+            f'{os.path.basename(path)}  |  {theme.fmt_int(total)} linhas  |  '
+            f'{theme.fmt_dec(size / 1024 / 1024, 2)} MB'
         )
         self.groupby_view.field_combo['values'] = self.engine.columns
         if self.engine.columns:
             self.groupby_view.field_var.set(self.engine.columns[0])
+        self._setup_period_range()
         self._apply_filters()
+
+    def _setup_period_range(self):
+        f = self.filters
+        f.period_var.set(f.PERIOD_ALL)
+        f.show_custom(False)
+        time_range = self.engine.time_range
+        for entry in (f.date_start, f.date_end):
+            entry.config(mindate=None, maxdate=None)
+        if not time_range:
+            f.period_combo.config(state=tk.DISABLED)
+            return
+        first, last = time_range
+        self._suspend_period_events = True
+        f.date_start.set_date(first.date())
+        f.date_end.set_date(last.date())
+        f.time_start_var.set(first.strftime('%H:%M'))
+        f.time_end_var.set(last.strftime('%H:%M'))
+        self._suspend_period_events = False
+        for entry in (f.date_start, f.date_end):
+            entry.config(mindate=first.date(), maxdate=last.date())
+        f.mark_time_valid(f.time_start_entry, True)
+        f.mark_time_valid(f.time_end_entry, True)
+        f.period_combo.config(state='readonly')
+
+    def _on_period_change(self, *_):
+        f = self.filters
+        f.show_custom(f.period_var.get() == f.PERIOD_CUSTOM)
+        self._apply_filters()
+
+    def _reset_period(self):
+        self.filters.period_var.set(self.filters.PERIOD_ALL)
+        self._on_period_change()
 
     def _on_load_error(self, e: Exception):
         self.sidebar.progress['value'] = 0
@@ -1029,31 +1125,42 @@ class FLogAApp(ChartsMixin):
         self._debounce_id = self.root.after(self.DEBOUNCE_MS, self._apply_filters)
 
     def _on_datetime_change(self, *_):
-        if self.filters.datetime_enabled.get():
+        if self._suspend_period_events:
+            return
+        if self.filters.period_var.get() == self.filters.PERIOD_CUSTOM:
             self._on_search_change()
+
+    def _custom_period(self):
+        f = self.filters
+        t_start = self.engine.parse_time_text(f.time_start_var.get())
+        t_end   = self.engine.parse_time_text(f.time_end_var.get(), end=True)
+        f.mark_time_valid(f.time_start_entry, t_start is not None)
+        f.mark_time_valid(f.time_end_entry, t_end is not None)
+        if t_start is None or t_end is None:
+            return None
+        return (datetime.combine(f.date_start.get_date(), t_start),
+                datetime.combine(f.date_end.get_date(), t_end))
+
+    def _selected_period(self):
+        f = self.filters
+        choice = f.period_var.get()
+        if choice == f.PERIOD_CUSTOM:
+            return self._custom_period()
+        preset = f.PERIOD_PRESETS.get(choice)
+        if preset is None:
+            return None
+        return self.engine.preset_range(preset)
 
     def _apply_filters(self):
         conditions = self.engine.parse_query(self.filters.search_var.get().strip())
 
-        date_start = None
-        date_end   = None
+        if (self.filters.period_var.get() == self.filters.PERIOD_CUSTOM
+                and self._custom_period() is None):
+            self.status.var.set('Hora inválida: use HH:MM ou HH:MM:SS')
+            return
 
-        if self.filters.datetime_enabled.get():
-            try:
-                date_start = datetime.combine(
-                    self.filters.date_start.get_date(),
-                    time(int(self.filters.hour_start.get()),
-                         int(self.filters.min_start.get()),
-                         int(self.filters.sec_start.get()))
-                )
-                date_end = datetime.combine(
-                    self.filters.date_end.get_date(),
-                    time(int(self.filters.hour_end.get()),
-                         int(self.filters.min_end.get()),
-                         int(self.filters.sec_end.get()))
-                )
-            except Exception as e:
-                logging.error(f'Erro ao processar data/hora: {e}')
+        self._active_period = self._selected_period()
+        date_start, date_end = self._active_period or (None, None)
 
         criteria = FilterCriteria(
             conditions=conditions,
@@ -1074,8 +1181,20 @@ class FLogAApp(ChartsMixin):
         self.status.var.set('Filtrando...')
 
         def _worker():
-            self.engine.apply_filter(criteria)
+            try:
+                self.engine.apply_filter(criteria)
+            except Exception as e:
+                logging.exception(e)
+                self.root.after(0, lambda err=e: _failed(err))
+                return
             self.root.after(0, _done)
+
+        def _failed(err):
+            self._filter_running = False
+            self._pending_criteria = None
+            self._set_controls_state(tk.NORMAL)
+            self.status.var.set('Erro ao filtrar')
+            messagebox.showerror('Erro', f'Falha ao aplicar o filtro:\n{err}')
 
         def _done():
             self._filter_running = False
@@ -1095,6 +1214,10 @@ class FLogAApp(ChartsMixin):
     def _set_controls_state(self, state):
         self.filters.search_entry.config(state=state)
         self.filters.btn_clear.config(state=state)
+        if self.engine.time_range:
+            self.filters.period_combo.config(
+                state='readonly' if state == tk.NORMAL else tk.DISABLED
+            )
         self.sidebar.btn_load.config(state=state)
         self.navigation.btn_first.config(state=state)
         self.navigation.btn_prev.config(state=state)
@@ -1103,17 +1226,8 @@ class FLogAApp(ChartsMixin):
         self.navigation.page_entry.config(state=state)
 
     def _clear_filters(self):
-        today = datetime.now().date()
         self.filters.search_var.set('')
-        self.filters.datetime_enabled.set(False)
-        self.filters.date_start.set_date(today)
-        self.filters.date_end.set_date(today)
-        self.filters.hour_start.set('00')
-        self.filters.min_start.set('00')
-        self.filters.sec_start.set('00')
-        self.filters.hour_end.set('23')
-        self.filters.min_end.set('59')
-        self.filters.sec_end.set('59')
+        self._setup_period_range()
         self._apply_filters()
 
     def _sort_by_column(self, column: str):
@@ -1127,19 +1241,6 @@ class FLogAApp(ChartsMixin):
 
         self._refresh_table()
 
-    _LEVEL_TAG = {
-        'alert': 'critical', 'critical': 'critical', 'error': 'critical',
-        'emerg': 'critical', 'emergency': 'critical', 'crit': 'critical',
-        'high': 'critical',
-        'warning': 'warning', 'medium': 'warning',
-        'notice': 'notice',
-        'low': 'info', 'information': 'info', 'info': 'info', 'debug': 'info',
-    }
-    _ACTION_TAG = {
-        'deny': 'critical', 'block': 'critical',
-        'accept': 'success', 'allow': 'success', 'pass': 'success', 'permitted': 'success',
-    }
-
     def _refresh_table(self):
         tree = self.table.tree
         tree.config(yscrollcommand='', xscrollcommand='')
@@ -1151,8 +1252,7 @@ class FLogAApp(ChartsMixin):
         for index, log in enumerate(page_logs):
             vals = [log.get(c, '').upper() if c == 'level' else log.get(c, '') for c in cols]
             base_tag = 'evenrow' if index % 2 == 0 else 'oddrow'
-            color = (self._LEVEL_TAG.get(log.get('level', '').lower())
-                     or self._ACTION_TAG.get(log.get('action', '').lower()))
+            color = theme.row_class(log.get('level'), log.get('action'))
             tag = (color, base_tag) if color else base_tag
             tree.insert('', tk.END, values=vals, tags=tag)
 
@@ -1162,18 +1262,23 @@ class FLogAApp(ChartsMixin):
         )
 
         total       = len(self.engine.filtered_logs)
-        total_pages = max(1, (total - 1) // self.PAGE_SIZE + 1)
-        self.navigation.page_var.set(str(self.current_page + 1))
+        total_pages = self._max_page() + 1
+        self._sync_page_entry()
         self.navigation.total_label.config(text=f'/ {total_pages}')
 
         query = self.filters.search_var.get().strip()
-        datetime_active = self.filters.datetime_enabled.get()
+        period = self._active_period
 
-        if not query and not datetime_active:
+        if not query and not period:
             self.status.var.set(self._base_status)
         else:
-            filter_hint = f'  ·  [{query}]' if query else '  ·  [período]'
-            self.status.var.set(f'{total:,} resultados{filter_hint}')
+            hints = []
+            if query:
+                hints.append(f'[{query}]')
+            if period:
+                fmt = '%Y-%m-%d %H:%M'
+                hints.append(f'Período: {period[0]:{fmt}} → {period[1]:{fmt}}')
+            self.status.var.set(f'{theme.fmt_int(total)} resultados  ·  ' + '  ·  '.join(hints))
 
     def _update_stats(self):
         self.metrics.update(self.engine.filtered_logs)
@@ -1187,14 +1292,14 @@ class FLogAApp(ChartsMixin):
         if not self.engine.filtered_logs:
             return
         self._groupby_mode = True
-        self.sidebar.btn_groupby.config(bg=UIStyle.ACCENT, fg=UIStyle.FG_BUTTON)
+        self.sidebar.set_active(self.sidebar.btn_groupby, True)
         self.table.frame.pack_forget()
         self.groupby_view.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._refresh_groupby()
 
     def _close_groupby(self):
         self._groupby_mode = False
-        self.sidebar.btn_groupby.config(bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK)
+        self.sidebar.set_active(self.sidebar.btn_groupby, False)
         self.groupby_view.frame.pack_forget()
         self.table.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -1231,14 +1336,14 @@ class FLogAApp(ChartsMixin):
             messagebox.showwarning('Insights', 'Carregue um arquivo de log primeiro.')
             return
         self._insights_mode = True
-        self.sidebar.btn_insights.config(bg=UIStyle.ACCENT, fg=UIStyle.FG_BUTTON)
+        self.sidebar.set_active(self.sidebar.btn_insights, True)
         self.table.frame.pack_forget()
         self.insights_view.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._refresh_insights()
 
     def _close_insights(self):
         self._insights_mode = False
-        self.sidebar.btn_insights.config(bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK)
+        self.sidebar.set_active(self.sidebar.btn_insights, False)
         self.insights_view.frame.pack_forget()
         self.table.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -1249,17 +1354,12 @@ class FLogAApp(ChartsMixin):
     def _show_help(self):
         win = tk.Toplevel(self.root)
         win.title('Ajuda')
+        win.attributes('-alpha', 0.0)
         win.geometry('700x580')
         win.configure(bg=UIStyle.BG_MAIN)
         win.resizable(False, False)
 
-        header = tk.Frame(win, bg=UIStyle.BG_TOOLBAR, pady=14, padx=16)
-        header.pack(fill=tk.X)
-        tk.Label(
-            header, text='Ajuda — FLogA - Fortinet Log Analyzer',
-            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
-            font=UIStyle.FONT_BOLD,
-        ).pack(anchor='w')
+        UIStyle.create_dialog_header(win, 'Ajuda — FLogA - Fortinet Log Analyzer')
 
         body = tk.Frame(win, bg=UIStyle.BG_MAIN, padx=16, pady=12)
         body.pack(fill=tk.BOTH, expand=True)
@@ -1281,7 +1381,7 @@ class FLogAApp(ChartsMixin):
 
         txt.tag_configure('heading', font=UIStyle.FONT_BOLD,
                           foreground=UIStyle.FG_MAIN, spacing1=14, spacing3=2)
-        txt.tag_configure('rule',    font=('Segoe UI', 8),
+        txt.tag_configure('rule',    font=UIStyle.FONT_TINY,
                           foreground=UIStyle.BORDER_COLOR, spacing3=6)
         txt.tag_configure('code',    font=UIStyle.FONT_MONO,
                           foreground=UIStyle.ACCENT,
@@ -1356,20 +1456,39 @@ class FLogAApp(ChartsMixin):
 
         txt.config(state=tk.DISABLED)
 
-        btn_frame = tk.Frame(win, bg=UIStyle.BG_STATUS, pady=6)
-        btn_frame.pack(fill=tk.X, side=tk.BOTTOM)
-        UIStyle.create_button(btn_frame, 'Fechar', win.destroy).pack(
-            side=tk.RIGHT, padx=12, pady=2
-        )
+        UIStyle.create_dialog_footer(win, win.destroy)
+
+        win.update()
+        lines_h = txt.count('1.0', 'end-1c', 'update', 'ypixels')
+        if isinstance(lines_h, tuple):
+            lines_h = lines_h[0]
+        content_h = lines_h + 2 * int(txt.cget('pady'))
+        extra = win.winfo_height() - txt.winfo_height()
+        max_h = win.winfo_screenheight() - 80
+        height = min(content_h + extra, max_h)
+        win.geometry(f'700x{height}')
+        win.update()
+        while txt.yview()[1] < 1.0 and height < max_h:
+            height = min(height + 8, max_h)
+            win.geometry(f'700x{height}')
+            win.update()
+        if txt.yview() == (0.0, 1.0):
+            vsb.pack_forget()
+        win.attributes('-alpha', 1.0)
 
     def _prev_page(self):
         if self.current_page > 0:
             self.current_page -= 1
             self._refresh_table()
 
+    def _max_page(self) -> int:
+        return max(0, (len(self.engine.filtered_logs) - 1) // self.PAGE_SIZE)
+
+    def _sync_page_entry(self):
+        self.navigation.page_var.set(str(self.current_page + 1))
+
     def _next_page(self):
-        max_page = max(0, (len(self.engine.filtered_logs) - 1) // self.PAGE_SIZE)
-        if self.current_page < max_page:
+        if self.current_page < self._max_page():
             self.current_page += 1
             self._refresh_table()
 
@@ -1379,20 +1498,19 @@ class FLogAApp(ChartsMixin):
             self._refresh_table()
 
     def _last_page(self):
-        max_page = max(0, (len(self.engine.filtered_logs) - 1) // self.PAGE_SIZE)
+        max_page = self._max_page()
         if self.current_page != max_page:
             self.current_page = max_page
             self._refresh_table()
 
     def _go_to_page(self, _event=None):
-        max_page = max(0, (len(self.engine.filtered_logs) - 1) // self.PAGE_SIZE)
         try:
             page = int(self.navigation.page_var.get())
         except ValueError:
-            self.navigation.page_var.set(str(self.current_page + 1))
+            self._sync_page_entry()
             return
-        if not (1 <= page <= max_page + 1):
-            self.navigation.page_var.set(str(self.current_page + 1))
+        if not (1 <= page <= self._max_page() + 1):
+            self._sync_page_entry()
             return
         self.current_page = page - 1
         self._refresh_table()
@@ -1406,7 +1524,7 @@ class FLogAApp(ChartsMixin):
         return win
 
     def _chart_btn_frame(self, win: tk.Toplevel) -> tk.Frame:
-        frame = tk.Frame(win, bg=UIStyle.BG_STATUS, pady=4)
+        frame = tk.Frame(win, bg=UIStyle.BG_STATUS, pady=6)
         frame.pack(fill=tk.X, side=tk.BOTTOM)
         return frame
 
@@ -1421,7 +1539,7 @@ class FLogAApp(ChartsMixin):
                 messagebox.showinfo('Sucesso', f'Imagem salva em:\n{filepath}')
 
         UIStyle.create_button(btn_frame, 'Exportar Imagem', export_image).pack(
-            side=tk.LEFT, padx=8, pady=4
+            side=tk.RIGHT, padx=12, pady=2
         )
 
     def _show_details(self, event):
@@ -1430,18 +1548,12 @@ class FLogAApp(ChartsMixin):
             return
 
         win = tk.Toplevel(self.root)
-        win.title('Inspecao de Log')
+        win.title('Inspeção de Log')
         win.geometry('560x680')
         win.configure(bg=UIStyle.BG_MAIN)
 
-        header = tk.Frame(win, bg=UIStyle.BG_TOOLBAR, pady=10)
-        header.pack(fill=tk.X)
-        tk.Label(
-            header, text='DETALHES DO REGISTRO',
-            font=UIStyle.FONT_BOLD,
-            bg=UIStyle.BG_TOOLBAR,
-            fg=UIStyle.FG_ON_DARK,
-        ).pack()
+        UIStyle.create_dialog_header(win, 'Detalhes do Registro')
+        UIStyle.create_dialog_footer(win, win.destroy)
 
         txt = tk.Text(
             win,
@@ -1452,15 +1564,13 @@ class FLogAApp(ChartsMixin):
             insertbackground=UIStyle.FG_MAIN,
             relief=tk.FLAT,
         )
-        txt.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        txt.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
 
         query  = self.filters.search_var.get().lower()
         values = self.table.tree.item(item_id)['values']
 
-        txt.tag_configure('key',
-                          foreground=UIStyle.ACCENT,
-                          font=(UIStyle.FONT_MONO[0], UIStyle.FONT_MONO[1], 'bold'))
-        txt.tag_configure('hl',  background='#FEF08A')
+        txt.tag_configure('key', foreground=UIStyle.ACCENT, font=UIStyle.FONT_MONO_BOLD)
+        txt.tag_configure('hl',  background=UIStyle.BG_HIGHLIGHT)
         txt.tag_configure('val', foreground=UIStyle.FG_MAIN)
 
         for k, v in zip(self.engine.columns, values):
