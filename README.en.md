@@ -26,7 +26,7 @@ It provides a user-friendly interface for security professionals to manage UTM l
 ## Quick Start
 
 ### Executable (Windows)
-Download `FLogA.exe` from the [Releases](https://github.com/solopx/floga/releases) page and run it. No Python required. Startup takes a few seconds.
+Download `FLogA.exe` from the [Releases](https://github.com/solopx/floga/releases) page and run it. No Python required.
 
 ### Prerequisites
 * Python 3.x

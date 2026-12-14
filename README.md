@@ -30,7 +30,7 @@ Este aplicativo torna mais fácil a análise e a gerência de logs de dispositiv
 ## Como Usar:
 
 ### Executável (Windows):
-Baixe o `FLogA.exe` na página de [Releases](https://github.com/solopx/floga/releases) e execute. Não requer Python. A abertura leva alguns segundos.
+Baixe o `FLogA.exe` na página de [Releases](https://github.com/solopx/floga/releases) e execute. Não requer Python.
 
 ### Pré-requisitos:
 Python 3.x
