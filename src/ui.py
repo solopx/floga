@@ -4,15 +4,15 @@ import threading
 from collections import Counter
 from datetime import datetime
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 from tkcalendar import DateEntry
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import theme
-from log_engine import LogEngine, FilterCriteria
+from log_engine import EMPTY_VALUE, FilterCriteria, GroupRow, LogEngine, natural_key
 from charts import ChartsMixin
-from insights import get_insights
+import insights
 
 
 class UIStyle:
@@ -309,15 +309,7 @@ class SidebarView:
             self.frame, orient=tk.HORIZONTAL, mode='determinate',
             style='Sidebar.Horizontal.TProgressbar',
         )
-        self.progress.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(0, 8))
-
-        footer = tk.Frame(self.frame, bg=UIStyle.BG_TOOLBAR, padx=14, pady=10)
-        footer.pack(side=tk.BOTTOM, fill=tk.X)
-        tk.Label(
-            footer, text='V2',
-            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK_MUTED,
-            font=UIStyle.FONT_SMALL,
-        ).pack(anchor='w')
+        self.progress.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=(0, 12))
 
     def _nav_btn(self, parent, text):
         btn = tk.Button(
@@ -569,7 +561,7 @@ class MetricsView:
             if level:
                 level_counter[level] += 1
 
-            srcip = log.get('srcip', '')
+            srcip = log.get('srcip') or log.get('remip', '')
             if srcip:
                 srcip_counter[srcip] += 1
 
@@ -654,45 +646,68 @@ class StatusView:
 
 
 class GroupByView:
+    NONE_FIELD = '(nenhum)'
+    METRIC_LABELS = {
+        'count':    'Contagem de registros',
+        'sentbyte': 'Soma de sentbyte',
+        'rcvdbyte': 'Soma de rcvdbyte',
+        'bytes':    'Soma de bytes (env. + rec.)',
+    }
+    MAX_ROWS = 5000
+    BAR_WIDTH = 12
+    _BLOCKS = ' ▏▎▍▌▋▊▉█'
+
     def __init__(self, parent):
         self.frame = UIStyle.create_frame(parent)
+        self.rows: List[GroupRow] = []
+        self.view: List[GroupRow] = []
+        self.fields: List[str] = []
+        self.metric = 'count'
+        self.sort_heading = 'count'
+        self.sort_desc = True
 
         bar = tk.Frame(self.frame, bg=UIStyle.BG_TOOLBAR, padx=10, pady=6)
         bar.pack(fill=tk.X)
-        tk.Label(
-            bar, text='Agrupar por campo:',
-            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
-            font=UIStyle.FONT_BOLD,
-        ).pack(side=tk.LEFT)
+
         self.field_var = tk.StringVar()
-        self.field_combo = ttk.Combobox(
-            bar, textvariable=self.field_var,
-            state='readonly', width=20,
-            font=UIStyle.FONT_NORMAL,
-        )
-        self.field_combo.pack(side=tk.LEFT, padx=(8, 0))
-        tk.Label(
-            bar,
-            text='Duplo clique para filtrar pelos logs do item selecionado',
-            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK_MUTED,
-            font=UIStyle.FONT_SMALL,
-        ).pack(side=tk.LEFT, padx=(16, 0))
+        self.field_combo = self._combo(bar, 'Agrupar por', self.field_var, 16, (0, 0))
+        self.field2_var = tk.StringVar(value=self.NONE_FIELD)
+        self.field2_combo = self._combo(bar, 'e', self.field2_var, 16, (10, 0))
+        self.metric_var = tk.StringVar(value=self.METRIC_LABELS['count'])
+        self.metric_combo = self._combo(bar, 'Medir', self.metric_var, 24, (14, 0))
+
         self.btn_close = UIStyle.create_toolbar_button(bar, '← Voltar')
         self.btn_close.pack(side=tk.RIGHT, padx=(4, 0))
-        self.btn_clear = UIStyle.create_toolbar_button(bar, 'Limpar')
-        self.btn_clear.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_export = UIStyle.create_toolbar_button(bar, 'Exportar CSV')
+        self.btn_export.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_undo = UIStyle.create_toolbar_button(
+            bar, '↶ Desfazer filtro', state=tk.DISABLED,
+            disabledforeground=UIStyle.FG_ON_DARK_MUTED,
+        )
+        self.btn_undo.pack(side=tk.RIGHT, padx=(4, 0))
+
+        sub = tk.Frame(self.frame, bg=UIStyle.BG_CARD, padx=10, pady=6)
+        sub.pack(fill=tk.X)
+        UIStyle.create_label(sub, 'Buscar nos grupos:', bg=UIStyle.BG_CARD,
+                             font=UIStyle.FONT_SMALL_BOLD).pack(side=tk.LEFT)
+        self.search_var = tk.StringVar()
+        self.search_entry = UIStyle.create_entry(sub, self.search_var, width=30)
+        self.search_entry.pack(side=tk.LEFT, padx=(8, 0), ipady=3)
+        UIStyle.create_label(
+            sub,
+            'Duplo clique: ver registros do grupo  ·  Botão direito: filtrar, excluir ou copiar',
+            bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED, font=UIStyle.FONT_SMALL,
+        ).pack(side=tk.RIGHT)
 
         container = tk.Frame(self.frame, bg=UIStyle.BG_MAIN)
         container.pack(fill=tk.BOTH, expand=True)
         container.rowconfigure(0, weight=1)
         container.columnconfigure(0, weight=1)
 
-        self.tree = ttk.Treeview(
-            container, columns=('value', 'count'),
-            show='headings', selectmode='browse',
-        )
+        self.tree = ttk.Treeview(container, show='headings', selectmode='browse')
         self.tree.tag_configure('evenrow', background=UIStyle.BG_CARD)
         self.tree.tag_configure('oddrow',  background=UIStyle.BG_ROW_ALT)
+        self.tree.tag_configure('empty',   foreground=UIStyle.FG_MUTED)
 
         vsb = ttk.Scrollbar(container, orient='vertical',   command=self.tree.yview)
         hsb = ttk.Scrollbar(container, orient='horizontal', command=self.tree.xview)
@@ -702,35 +717,212 @@ class GroupByView:
         vsb.grid(row=0, column=1, sticky='ns')
         hsb.grid(row=1, column=0, sticky='ew')
 
-    def populate(self, field: str, rows: list):
-        self.tree.delete(*self.tree.get_children())
-        self.tree.heading('value', text=field.upper(), anchor='w')
-        self.tree.heading('count', text='TOTAL', anchor='e')
-        self.tree.column('value', width=400, anchor='w', stretch=True)
-        self.tree.column('count', width=100, anchor='e', stretch=False)
-        for i, (val, count) in enumerate(rows):
-            tag = 'evenrow' if i % 2 == 0 else 'oddrow'
-            self.tree.insert('', tk.END, values=(val, theme.fmt_int(count)), tags=(tag,))
+        footer = tk.Frame(self.frame, bg=UIStyle.BG_CARD, padx=10, pady=5)
+        footer.pack(fill=tk.X)
+        self.summary_var = tk.StringVar()
+        UIStyle.create_label(footer, '', textvariable=self.summary_var, bg=UIStyle.BG_CARD,
+                             font=UIStyle.FONT_SMALL).pack(side=tk.LEFT)
+
+        self.menu = tk.Menu(
+            self.tree, tearoff=0,
+            bg=UIStyle.BG_CARD, fg=UIStyle.FG_MAIN,
+            activebackground=UIStyle.ACCENT,
+            activeforeground=UIStyle.FG_BUTTON,
+            font=UIStyle.FONT_NORMAL,
+        )
+
+    @staticmethod
+    def _combo(bar, label, var, width, padx):
+        tk.Label(
+            bar, text=label,
+            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
+            font=UIStyle.FONT_BOLD,
+        ).pack(side=tk.LEFT, padx=padx)
+        combo = ttk.Combobox(bar, textvariable=var, state='readonly',
+                             width=width, font=UIStyle.FONT_NORMAL)
+        combo.pack(side=tk.LEFT, padx=(6, 0))
+        return combo
+
+    def set_columns(self, columns: List[str], metrics: List[str]):
+        self.field_combo['values'] = columns
+        self.field2_combo['values'] = [self.NONE_FIELD] + list(columns)
+        self.metric_combo['values'] = [self.METRIC_LABELS[m] for m in metrics]
+        default = next((c for c in ('srcip', 'remip', 'dstip', 'user', 'action', 'level') if c in columns),
+                       columns[0] if columns else '')
+        self.field_var.set(default)
+        self.field2_var.set(self.NONE_FIELD)
+        self.metric_var.set(self.METRIC_LABELS['count'])
+        self.search_var.set('')
+
+    def selected_fields(self) -> List[str]:
+        fields = [self.field_var.get()]
+        second = self.field2_var.get()
+        if second and second != self.NONE_FIELD and second != fields[0]:
+            fields.append(second)
+        return [f for f in fields if f]
+
+    def selected_metric(self) -> str:
+        label = self.metric_var.get()
+        return next((m for m, l in self.METRIC_LABELS.items() if l == label), 'count')
+
+    def _fmt_metric(self, value) -> str:
+        return theme.fmt_int(value) if self.metric == 'count' else theme.fmt_bytes(value)
+
+    def _bar(self, ratio: float) -> str:
+        eighths = round(max(0.0, min(1.0, ratio)) * self.BAR_WIDTH * 8)
+        full, part = divmod(eighths, 8)
+        return '█' * full + (self._BLOCKS[part] if part else '')
+
+    def populate(self, fields: List[str], metric: str, rows: List[GroupRow]):
+        if fields != self.fields or metric != self.metric:
+            self.sort_heading = 'count' if metric == 'count' else 'total'
+            self.sort_desc = True
+        self.fields, self.metric, self.rows = fields, metric, rows
+        cols = [f'key{i}' for i in range(len(fields))] + ['count']
+        if metric != 'count':
+            cols.append('total')
+        cols += ['pct', 'bar', 'first', 'last']
+        self.tree['columns'] = cols
+        key_width = 320 if len(fields) == 1 else 220
+        for i in range(len(fields)):
+            self.tree.column(f'key{i}', width=key_width, minwidth=80, anchor='w', stretch=True)
+        self.tree.column('count', width=100, minwidth=70, anchor='e', stretch=False)
+        if metric != 'count':
+            self.tree.column('total', width=110, minwidth=80, anchor='e', stretch=False)
+        self.tree.column('pct',   width=70,  minwidth=60, anchor='e', stretch=False)
+        self.tree.column('bar',   width=150, minwidth=60, anchor='w', stretch=False)
+        self.tree.column('first', width=140, minwidth=100, anchor='w', stretch=False)
+        self.tree.column('last',  width=140, minwidth=100, anchor='w', stretch=False)
+        self.refresh()
+
+    def _sort_target(self, col: str) -> str:
+        if col in ('pct', 'bar') or (col == 'count' and self.metric == 'count'):
+            return 'total'
+        return col
+
+    def _headings(self):
+        titles = {f'key{i}': f.upper() for i, f in enumerate(self.fields)}
+        titles.update(count='REGISTROS', total=self.metric.upper(), pct='%',
+                      bar='DISTRIBUIÇÃO', first='PRIMEIRO', last='ÚLTIMO')
+        for col in self.tree['columns']:
+            text = titles[col]
+            if col == self.sort_heading:
+                text += ' ▼' if self.sort_desc else ' ▲'
+            anchor = 'e' if col in ('count', 'total', 'pct') else 'w'
+            self.tree.heading(col, text=text, anchor=anchor,
+                              command=lambda c=col: self.sort_by(c))
+
+    def sort_by(self, heading: str):
+        if self.sort_heading == heading:
+            self.sort_desc = not self.sort_desc
+        else:
+            self.sort_heading = heading
+            self.sort_desc = not self._sort_target(heading).startswith('key')
+        self.refresh()
+
+    def _ordered(self, rows: List[GroupRow]) -> List[GroupRow]:
+        col = self._sort_target(self.sort_heading)
+        if col.startswith('key'):
+            i = int(col[3:])
+            missing = lambda r: r.key[i] == EMPTY_VALUE
+            key = lambda r: natural_key(r.key[i])
+        elif col in ('first', 'last'):
+            missing = lambda r: getattr(r, col) is None
+            key = lambda r: getattr(r, col)
+        else:
+            missing = lambda r: False
+            key = lambda r: getattr(r, col)
+        present = [r for r in rows if not missing(r)]
+        present.sort(key=key, reverse=self.sort_desc)
+        return present + [r for r in rows if missing(r)]
+
+    def refresh(self):
+        needle = self.search_var.get().strip().lower()
+        rows = [r for r in self.rows
+                if any(needle in k.lower() for k in r.key)] if needle else self.rows
+        rows = self._ordered(rows)
+        self.view = rows
+
+        grand = sum(r.total for r in self.rows) or 1
+        peak = max((r.total for r in self.rows), default=0) or 1
+        fmt = '%Y-%m-%d %H:%M:%S'
+        tree = self.tree
+        tree.delete(*tree.get_children())
+        self._headings()
+        for i, r in enumerate(rows[:self.MAX_ROWS]):
+            vals = list(r.key) + [theme.fmt_int(r.count)]
+            if self.metric != 'count':
+                vals.append(self._fmt_metric(r.total))
+            vals += [
+                theme.fmt_pct(r.total / grand * 100),
+                self._bar(r.total / peak),
+                r.first.strftime(fmt) if r.first else '',
+                r.last.strftime(fmt) if r.last else '',
+            ]
+            tags = ['evenrow' if i % 2 == 0 else 'oddrow']
+            if EMPTY_VALUE in r.key:
+                tags.insert(0, 'empty')
+            tree.insert('', tk.END, iid=str(i), values=vals, tags=tags)
+
+        records = sum(r.count for r in rows)
+        parts = [f'{theme.fmt_int(len(rows))} grupos']
+        if needle:
+            parts[0] += f' de {theme.fmt_int(len(self.rows))}'
+        parts.append(f'{theme.fmt_int(records)} registros')
+        if self.metric != 'count':
+            parts.append(f'{self._fmt_metric(sum(r.total for r in rows))} ({self.metric})')
+        if len(rows) > self.MAX_ROWS:
+            parts.append(f'exibindo os {theme.fmt_int(self.MAX_ROWS)} primeiros — refine a busca ou exporte')
+        self.summary_var.set('  ·  '.join(parts))
+
+    def row_at(self, iid: str) -> Optional[GroupRow]:
+        try:
+            return self.view[int(iid)]
+        except (ValueError, IndexError):
+            return None
+
+    def row_text(self, iid: str) -> str:
+        vals = list(self.tree.item(iid, 'values'))
+        bar_index = list(self.tree['columns']).index('bar')
+        del vals[bar_index]
+        return '\t'.join(map(str, vals))
 
 
 class InsightsView:
+    CHIP = {
+        insights.HIGH:   theme.SEVERITY['critical'],
+        insights.MEDIUM: theme.SEVERITY['warning'],
+        insights.INFO:   theme.SEVERITY['info'],
+    }
+
     def __init__(self, parent):
         self.frame = UIStyle.create_frame(parent)
+        self.on_link = None
+        self._links = 0
 
         bar = tk.Frame(self.frame, bg=UIStyle.BG_TOOLBAR, padx=10, pady=6)
         bar.pack(fill=tk.X)
         tk.Label(
-            bar, text='Insights de Segurança',
+            bar, text='Insights do Arquivo',
             bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK,
             font=UIStyle.FONT_BOLD,
         ).pack(side=tk.LEFT)
+        tk.Label(
+            bar, text='Análise do arquivo completo · não muda com os filtros',
+            bg=UIStyle.BG_TOOLBAR, fg=UIStyle.FG_ON_DARK_MUTED,
+            font=UIStyle.FONT_SMALL,
+        ).pack(side=tk.LEFT, padx=(14, 0))
 
-        self.btn_close   = UIStyle.create_toolbar_button(bar, '← Voltar')
-        self.btn_refresh = UIStyle.create_toolbar_button(bar, 'Atualizar')
+        self.btn_close = UIStyle.create_toolbar_button(bar, '← Voltar')
         self.btn_close.pack(side=tk.RIGHT, padx=(4, 0))
-        self.btn_refresh.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_export = UIStyle.create_toolbar_button(
+            bar, 'Exportar relatório', disabledforeground=UIStyle.FG_ON_DARK_MUTED)
+        self.btn_export.pack(side=tk.RIGHT, padx=(4, 0))
 
-        container = tk.Frame(self.frame, bg=UIStyle.BG_MAIN, padx=16, pady=12)
+        self.kpi_frame = tk.Frame(self.frame, bg=UIStyle.BG_MAIN)
+        self.kpi_frame.pack(fill=tk.X, pady=(8, 0))
+
+        container = tk.Frame(self.frame, bg=UIStyle.BG_MAIN, pady=8)
         container.pack(fill=tk.BOTH, expand=True)
         container.rowconfigure(0, weight=1)
         container.columnconfigure(0, weight=1)
@@ -742,126 +934,122 @@ class InsightsView:
             fg=UIStyle.FG_MAIN,
             relief=tk.FLAT,
             wrap=tk.WORD,
-            padx=14, pady=12,
+            padx=18, pady=12,
             state=tk.DISABLED,
             cursor='arrow',
+            tabs=(320, 460),
+            spacing1=2, spacing3=2,
         )
         vsb = ttk.Scrollbar(container, orient='vertical', command=self._text.yview)
         self._text.configure(yscrollcommand=vsb.set)
         self._text.grid(row=0, column=0, sticky='nsew')
         vsb.grid(row=0, column=1, sticky='ns')
 
-        self._text.tag_configure('title',
-            font=UIStyle.FONT_BOLD,
-            foreground=UIStyle.FG_MAIN,
-            spacing1=10, spacing3=4,
-        )
-        self._text.tag_configure('body',
-            foreground=UIStyle.FG_MAIN,
-            lmargin1=12, lmargin2=12,
-        )
-        self._text.tag_configure('warn',
-            foreground=UIStyle.DANGER,
-            lmargin1=12, lmargin2=12,
-        )
-        self._text.tag_configure('muted',
-            foreground=UIStyle.FG_MUTED,
-            lmargin1=12, lmargin2=12,
-        )
-        self._text.tag_configure('sep',
-            foreground=UIStyle.BORDER_COLOR,
-            spacing1=6, spacing3=6,
-        )
+        t = self._text
+        t.tag_configure('h1', font=(theme.FONT_FAMILY, 12, 'bold'), spacing1=16, spacing3=2)
+        t.tag_configure('caption', foreground=UIStyle.FG_MUTED, font=UIStyle.FONT_SMALL, spacing3=6)
+        t.tag_configure('legend', spacing3=10)
+        t.tag_configure('ftitle', font=UIStyle.FONT_BOLD, spacing1=8)
+        chip_font = (theme.FONT_MONO[0], 8, 'bold')
+        indent = (tkfont.Font(font=chip_font).measure(' MÉDIA ')
+                  + tkfont.Font(font=UIStyle.FONT_BOLD).measure('  '))
+        t.tag_configure('fdetail', foreground=UIStyle.FG_STATUS, lmargin1=indent, lmargin2=indent)
+        t.tag_configure('item', lmargin1=12, lmargin2=12)
+        t.tag_configure('value', font=UIStyle.FONT_BOLD)
+        t.tag_configure('muted', foreground=UIStyle.FG_MUTED)
+        t.tag_configure('link', foreground=UIStyle.ACCENT, underline=True)
+        for sev, colors in self.CHIP.items():
+            t.tag_configure(f'chip_{sev}', background=colors['row_bg'], foreground=colors['row_fg'],
+                            font=chip_font)
 
-    def _w(self, text, tag='body'):
-        self._text.insert(tk.END, text, tag)
+    def _w(self, text, *tags):
+        self._text.insert(tk.END, text, tags)
 
-    def populate(self, insights: dict):
-        self._text.config(state=tk.NORMAL)
-        self._text.delete('1.0', tk.END)
+    def _link(self, text, link, *tags):
+        if link is None or self.on_link is None:
+            self._w(text, *tags)
+            return
+        self._links += 1
+        tag = f'link{self._links}'
+        self._w(text, 'link', tag, *tags)
+        self._text.tag_bind(tag, '<Button-1>', lambda e, l=link: self.on_link(l))
+        self._text.tag_bind(tag, '<Enter>', lambda e: self._text.config(cursor='hand2'))
+        self._text.tag_bind(tag, '<Leave>', lambda e: self._text.config(cursor='arrow'))
 
-        s = insights.get('summary', {})
-        total = s.get('total', 0)
+    def _reset(self):
+        for w in self.kpi_frame.winfo_children():
+            w.destroy()
+        t = self._text
+        t.config(state=tk.NORMAL)
+        for tag in t.tag_names():
+            if tag.startswith('link') and tag != 'link':
+                t.tag_delete(tag)
+        t.delete('1.0', tk.END)
+        self._links = 0
 
-        if total == 0:
-            self._w('Nenhum log disponível para análise.\n', 'muted')
+    def show_message(self, message: str):
+        self._reset()
+        self._w(message, 'muted')
+        self._text.config(state=tk.DISABLED)
+        self.btn_export.config(state=tk.DISABLED)
+
+    def _kpi(self, label, value, sub):
+        card = tk.Frame(self.kpi_frame, bg=UIStyle.BG_CARD, padx=14, pady=8)
+        card.pack(side=tk.LEFT, padx=(0, 8), fill=tk.Y)
+        UIStyle.create_caption(card, label).pack(anchor='w')
+        row = tk.Frame(card, bg=UIStyle.BG_CARD)
+        row.pack(anchor='w')
+        tk.Label(row, text=value, bg=UIStyle.BG_CARD, fg=UIStyle.FG_MAIN,
+                 font=UIStyle.FONT_METRIC).pack(side=tk.LEFT)
+        if sub:
+            tk.Label(row, text=sub, bg=UIStyle.BG_CARD, fg=UIStyle.FG_MUTED,
+                     font=UIStyle.FONT_SMALL).pack(side=tk.LEFT, padx=(6, 0), anchor='s', pady=(0, 3))
+
+    def populate(self, report: 'insights.Report'):
+        self._reset()
+        self.btn_export.config(state=tk.NORMAL if report.total else tk.DISABLED)
+        if not report.total:
+            self._w('Nenhum log disponível para análise.', 'muted')
             self._text.config(state=tk.DISABLED)
             return
 
-        self._w('Resumo Geral\n', 'title')
-        period = s.get('period')
-        if period:
-            self._w(f'  Período: {period[0]}  →  {period[1]}\n', 'body')
-        self._w(f'  Total de registros analisados: {theme.fmt_int(total)}\n', 'body')
-        block_pct = s.get('block_pct', 0)
-        block_count = s.get('block_count', 0)
-        tag = 'warn' if block_pct > 30 else 'body'
-        self._w(f'  Ações de bloqueio: {theme.fmt_int(block_count)} ({theme.fmt_pct(block_pct)} do total)\n', tag)
+        for label, value, sub in report.kpis:
+            self._kpi(label, value, sub)
+        if report.period:
+            first, last = report.period
+            self._kpi('Período', f'{first:%d/%m %H:%M} → {last:%d/%m %H:%M}', '')
 
-        self._w('─' * 60 + '\n', 'sep')
-        self._w('Tipos de Tráfego\n', 'title')
-        traffic = insights.get('traffic_types', [])
-        if traffic:
-            for label, count, desc in traffic:
-                suffix = f'  ({desc})' if desc else ''
-                self._w(f'  {label:<18} {theme.fmt_int(count):>8} entradas{suffix}\n', 'body')
-        else:
-            self._w('  Campos service/dstport/proto não encontrados nos logs.\n', 'muted')
+        counts = Counter(f.severity for f in report.findings)
+        summary = '  ·  '.join(f'{insights.SEVERITY_LABEL[s].capitalize()}: {counts[s]}'
+                               for s in (insights.HIGH, insights.MEDIUM, insights.INFO) if counts[s])
+        self._w('Achados\n', 'h1')
+        self._w((summary + '  —  ' if summary else '')
+                + 'clique em um item sublinhado para ver os registros (substitui a busca atual)\n', 'caption')
+        for sev in (insights.HIGH, insights.MEDIUM, insights.INFO):
+            self._w(f' {insights.SEVERITY_LABEL[sev]:^5} ', f'chip_{sev}', 'legend')
+            self._w(f'  {insights.SEVERITY_RULES[sev]}     ', 'caption', 'legend')
+        self._w('\n', 'legend')
+        if not report.findings:
+            self._w('Nenhum achado relevante neste arquivo.\n', 'muted')
+        for f in report.findings:
+            self._w(f' {insights.SEVERITY_LABEL[f.severity]:^5} ', f'chip_{f.severity}', 'ftitle')
+            self._w('  ', 'ftitle')
+            self._link(f.title, f.link, 'ftitle')
+            self._w('\n', 'ftitle')
+            self._w(f.detail + '\n', 'fdetail')
 
-        self._w('─' * 60 + '\n', 'sep')
-        self._w('Concentração de Bloqueios\n', 'title')
-        blockers = insights.get('top_blockers', [])
-        if blockers:
-            for b in blockers:
-                tag = 'warn' if b['pct'] > 20 else 'body'
-                self._w(f'  {b["ip"]}  —  {theme.fmt_int(b["count"])} bloqueios  ({theme.fmt_pct(b["pct"])})\n', tag)
-        else:
-            self._w('  Nenhuma ação de bloqueio encontrada.\n', 'muted')
+        for section in report.sections:
+            self._w(section.title + '\n', 'h1')
+            if section.caption:
+                self._w(section.caption + '\n', 'caption')
+            for item in section.items:
+                self._link(item.label, item.link, 'item')
+                self._w('\t' + item.value, 'item', 'value')
+                self._w(('\t' + item.note if item.note else '') + '\n', 'item', 'muted')
 
-        self._w('─' * 60 + '\n', 'sep')
-        self._w('Pico de Volume\n', 'title')
-        peak = insights.get('peak_hour', {})
-        if peak:
-            diff = peak.get('diff_pct', 0)
-            tag = 'warn' if diff > 100 else 'body'
-            self._w(f'  Hora de pico: {peak["hour"]}\n', 'body')
-            self._w(f'  Volume: {theme.fmt_int(peak["count"])} logs  '
-                    f'(+{theme.fmt_pct(diff, 0)} acima da média de {theme.fmt_int(round(peak["avg"]))})\n', tag)
-        else:
-            self._w('  Dados insuficientes para análise de pico.\n', 'muted')
-
-        self._w('─' * 60 + '\n', 'sep')
-        self._w('Serviços Incomuns em Bloqueios\n', 'title')
-        unusual = insights.get('unusual_services', [])
-        if unusual:
-            self._w('  Serviços fora do top-10 detectados em ações de bloqueio:\n', 'body')
-            for svc in unusual:
-                self._w(f'  • {svc}\n', 'warn')
-        else:
-            self._w('  Nenhum serviço incomum detectado.\n', 'muted')
-
-        self._w('─' * 60 + '\n', 'sep')
-        self._w('Suspeitos de Port Scan\n', 'title')
-        suspects = insights.get('port_scan', [])
-        if suspects:
-            self._w('  IPs com ≥10 portas de destino distintas:\n', 'body')
-            for ip, ports in suspects:
-                self._w(f'  • {ip}  —  {theme.fmt_int(ports)} portas distintas\n', 'warn')
-        else:
-            self._w('  Nenhum suspeito de port scan detectado.\n', 'muted')
-
-        self._w('─' * 60 + '\n', 'sep')
-        self._w('Nível de Criticidade\n', 'title')
-        crit = insights.get('criticality', {})
-        pct = crit.get('pct_critical', 0)
-        trend = crit.get('trend', '—')
-        tag = 'warn' if pct > 10 else 'body'
-        self._w(f'  Eventos críticos/alerta/erro: {theme.fmt_pct(pct)} do total\n', tag)
-        trend_tag = 'warn' if trend == 'crescente' else 'body'
-        self._w(f'  Tendência: {trend}\n', trend_tag)
-        pf = crit.get('pct_first', 0)
-        ps = crit.get('pct_second', 0)
-        self._w(f'  (1ª metade do período: {theme.fmt_pct(pf)}  →  2ª metade: {theme.fmt_pct(ps)})\n', 'muted')
+        if report.not_applicable:
+            self._w('\nNão aplicável a este arquivo (campos ausentes): '
+                    + ', '.join(report.not_applicable) + '\n', 'caption')
 
         self._text.config(state=tk.DISABLED)
         self._text.yview_moveto(0)
@@ -871,11 +1059,10 @@ class FLogAApp(ChartsMixin):
     PAGE_SIZE   = 500
     DEBOUNCE_MS = 300
     APPNAME     = "FLogA - Fortinet Log Analyzer"
-    APPVERSION  = "V2"
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title(self.APPNAME + " " + self.APPVERSION)
+        self.root.title(self.APPNAME)
         self.root.geometry('1600x900')
         self.root.configure(bg=UIStyle.BG_MAIN)
 
@@ -894,6 +1081,12 @@ class FLogAApp(ChartsMixin):
         self._active_period = None
         self._groupby_mode = False
         self._insights_mode = False
+        self._groupby_undo: List[tuple] = []
+        self._groupby_search_id = None
+        self._insights_report = None
+        self._insights_gen = 0
+        self._loaded_path = ''
+        self._ctx_group_iid = None
 
         self._build_ui()
         self._connect_events()
@@ -952,15 +1145,29 @@ class FLogAApp(ChartsMixin):
         self.sidebar.btn_help.config(command=self._show_help)
         self.sidebar.btn_exit.config(command=self._confirm_exit)
         self.sidebar.btn_groupby.config(command=self._toggle_groupby)
-        self.groupby_view.btn_close.config(command=self._close_groupby)
-        self.groupby_view.btn_clear.config(command=self._clear_groupby_filter)
-
-        self.groupby_view.field_combo.bind('<<ComboboxSelected>>', self._on_groupby_field_change)
-        self.groupby_view.tree.bind('<Double-1>', self._on_groupby_drilldown)
+        gv = self.groupby_view
+        gv.btn_close.config(command=self._close_groupby)
+        gv.btn_undo.config(command=self._undo_groupby_filter)
+        gv.btn_export.config(command=self._export_groups)
+        for combo in (gv.field_combo, gv.field2_combo, gv.metric_combo):
+            combo.bind('<<ComboboxSelected>>', self._on_groupby_field_change)
+        gv.search_var.trace_add('write', self._on_groupby_search_change)
+        gv.tree.bind('<Double-1>', self._on_groupby_drilldown)
+        gv.tree.bind('<Button-3>', self._show_groupby_menu)
+        gv.menu.add_command(label='Ver registros do grupo',
+                            command=lambda: self._groupby_filter('==', close=True))
+        gv.menu.add_command(label='Filtrar por este grupo',
+                            command=lambda: self._groupby_filter('=='))
+        gv.menu.add_command(label='Excluir este grupo',
+                            command=lambda: self._groupby_filter('!='))
+        gv.menu.add_separator()
+        gv.menu.add_command(label='Copiar valor', command=self._copy_group_value)
+        gv.menu.add_command(label='Copiar linha', command=self._copy_group_row)
 
         self.sidebar.btn_insights.config(command=self._toggle_insights)
         self.insights_view.btn_close.config(command=self._close_insights)
-        self.insights_view.btn_refresh.config(command=self._refresh_insights)
+        self.insights_view.btn_export.config(command=self._export_insights)
+        self.insights_view.on_link = self._open_insight_link
 
         self.sidebar.btn_charts.config(command=self._show_charts_menu)
         self.sidebar.charts_menu.add_command(
@@ -1052,11 +1259,12 @@ class FLogAApp(ChartsMixin):
             f'{os.path.basename(path)}  |  {theme.fmt_int(total)} linhas  |  '
             f'{theme.fmt_dec(size / 1024 / 1024, 2)} MB'
         )
-        self.groupby_view.field_combo['values'] = self.engine.columns
-        if self.engine.columns:
-            self.groupby_view.field_var.set(self.engine.columns[0])
+        self.groupby_view.set_columns(self.engine.columns, self.engine.available_metrics())
+        self._reset_groupby_undo()
+        self._loaded_path = path
         self._setup_period_range()
         self._apply_filters()
+        self._start_insights()
 
     def _setup_period_range(self):
         f = self.filters
@@ -1097,13 +1305,19 @@ class FLogAApp(ChartsMixin):
         messagebox.showerror('Erro', str(e))
 
     def _export(self, fmt: str):
-        if not self.engine.filtered_logs:
+        logs = self.engine.filtered_logs
+        if not logs:
             messagebox.showwarning('Aviso', 'Nada para exportar.')
             return
 
+        query = self.filters.search_var.get().strip()
+        period = self._active_period
+        filtered = bool(query or period)
+        name = os.path.splitext(os.path.basename(self._loaded_path))[0] or 'log'
         ext = f'.{fmt}'
         path = filedialog.asksaveasfilename(
             defaultextension=ext,
+            initialfile=f'{name}_{"filtrado" if filtered else "completo"}{ext}',
             filetypes=[(f'Arquivo {fmt.upper()}', f'*{ext}')]
         )
         if not path:
@@ -1114,10 +1328,21 @@ class FLogAApp(ChartsMixin):
                 self.engine.export_csv(path)
             else:
                 self.engine.export_json(path)
-            messagebox.showinfo('Exportacao concluida', f'Arquivo salvo em:\n{path}')
         except Exception as e:
             logging.exception(e)
             messagebox.showerror('Erro', str(e))
+            return
+
+        total = len(self.engine.all_logs)
+        lines = [f'{theme.fmt_int(len(logs))} de {theme.fmt_int(total)} registros exportados.']
+        if query:
+            lines.append(f'Busca: {query}')
+        if period:
+            lines.append(f'Período: {period[0]:%d/%m/%Y %H:%M} → {period[1]:%d/%m/%Y %H:%M}')
+        if not filtered:
+            lines.append('Sem filtros: arquivo completo.')
+        lines.append(f'\nArquivo salvo em:\n{path}')
+        messagebox.showinfo('Exportação concluída', '\n'.join(lines))
 
     def _on_search_change(self, *_):
         if self._debounce_id:
@@ -1203,8 +1428,7 @@ class FLogAApp(ChartsMixin):
             self._update_stats()
             if self._groupby_mode:
                 self._refresh_groupby()
-            if self._insights_mode:
-                self._refresh_insights()
+            self._sync_groupby_undo()
             self._set_controls_state(tk.NORMAL)
             if self._pending_criteria is not None:
                 self._run_filter(self._pending_criteria)
@@ -1227,6 +1451,7 @@ class FLogAApp(ChartsMixin):
 
     def _clear_filters(self):
         self.filters.search_var.set('')
+        self._reset_groupby_undo()
         self._setup_period_range()
         self._apply_filters()
 
@@ -1283,48 +1508,161 @@ class FLogAApp(ChartsMixin):
     def _update_stats(self):
         self.metrics.update(self.engine.filtered_logs)
 
+    def _show_panel(self, frame):
+        self.table.frame.pack_forget()
+        self.navigation.frame.pack_forget()
+        frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+    def _hide_panel(self, frame):
+        frame.pack_forget()
+        self.table.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.navigation.frame.pack(fill=tk.X, padx=10, pady=(4, 4), before=self.status.label)
+
     def _toggle_groupby(self):
         if self._groupby_mode:
             self._close_groupby()
             return
         if self._insights_mode:
             self._close_insights()
-        if not self.engine.filtered_logs:
+        if not self.engine.all_logs:
+            messagebox.showwarning('Agrupar Registros', 'Carregue um arquivo de log primeiro.')
             return
         self._groupby_mode = True
         self.sidebar.set_active(self.sidebar.btn_groupby, True)
-        self.table.frame.pack_forget()
-        self.groupby_view.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._show_panel(self.groupby_view.frame)
         self._refresh_groupby()
+        self._sync_groupby_undo()
 
     def _close_groupby(self):
         self._groupby_mode = False
         self.sidebar.set_active(self.sidebar.btn_groupby, False)
-        self.groupby_view.frame.pack_forget()
-        self.table.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._hide_panel(self.groupby_view.frame)
 
     def _refresh_groupby(self):
-        field = self.groupby_view.field_var.get()
-        if not field:
+        gv = self.groupby_view
+        fields = gv.selected_fields()
+        if not fields:
             return
-        rows = self.engine.group_by(field)
-        self.groupby_view.populate(field, rows)
-
-    def _clear_groupby_filter(self):
-        self.filters.search_var.set('')
+        metric = gv.selected_metric()
+        gv.populate(fields, metric, self.engine.aggregate(fields, metric))
 
     def _on_groupby_field_change(self, *_):
         if self._groupby_mode:
             self._refresh_groupby()
 
-    def _on_groupby_drilldown(self, event):
-        sel = self.groupby_view.tree.focus()
-        if not sel:
+    def _on_groupby_search_change(self, *_):
+        if self._groupby_search_id:
+            self.root.after_cancel(self._groupby_search_id)
+        self._groupby_search_id = self.root.after(
+            self.DEBOUNCE_MS, self.groupby_view.refresh)
+
+    def _group_conditions(self, row: GroupRow, op: str) -> Optional[List[str]]:
+        fields = self.groupby_view.fields
+        if op == '!=' and len(fields) > 1:
+            return None
+        conds = [self.engine.make_condition(f, op, v) for f, v in zip(fields, row.key)]
+        return None if None in conds else conds
+
+    def _groupby_filter(self, op: str, close: bool = False, iid: Optional[str] = None):
+        gv = self.groupby_view
+        iid = iid or self._ctx_group_iid or gv.tree.focus()
+        row = gv.row_at(iid) if iid else None
+        if row is None:
             return
-        field = self.groupby_view.field_var.get()
-        value = self.groupby_view.tree.item(sel, 'values')[0]
-        self.filters.search_var.set(f'{field}=={value}')
-        self._close_groupby()
+        conds = self._group_conditions(row, op)
+        if conds is None:
+            messagebox.showinfo(
+                'Agrupar Registros',
+                'Este grupo não pode ser convertido em filtro '
+                '(valor vazio ou com aspas).')
+            return
+        before = self.filters.search_var.get().strip()
+        after = before
+        for cond in conds:
+            after = self.engine.append_condition(after, cond)
+        self._groupby_undo.append((before, after))
+        self.filters.search_var.set(after)
+        self._sync_groupby_undo()
+        if close:
+            self._close_groupby()
+
+    def _on_groupby_drilldown(self, event):
+        iid = self.groupby_view.tree.identify_row(event.y)
+        if iid:
+            self._groupby_filter('==', close=True, iid=iid)
+
+    def _undo_groupby_filter(self):
+        if not self._groupby_undo:
+            return
+        before, after = self._groupby_undo.pop()
+        if self.filters.search_var.get().strip() == after:
+            self.filters.search_var.set(before)
+        else:
+            self._groupby_undo.clear()
+        self._sync_groupby_undo()
+
+    def _reset_groupby_undo(self):
+        self._groupby_undo.clear()
+        self._sync_groupby_undo()
+
+    def _sync_groupby_undo(self):
+        query = self.filters.search_var.get().strip()
+        if self._groupby_undo and self._groupby_undo[-1][1] != query:
+            self._groupby_undo.clear()
+        self.groupby_view.btn_undo.config(
+            state=tk.NORMAL if self._groupby_undo else tk.DISABLED)
+
+    def _show_groupby_menu(self, event):
+        gv = self.groupby_view
+        iid = gv.tree.identify_row(event.y)
+        row = gv.row_at(iid) if iid else None
+        if row is None:
+            return
+        gv.tree.selection_set(iid)
+        gv.tree.focus(iid)
+        self._ctx_group_iid = iid
+        can_filter = self._group_conditions(row, '==') is not None
+        can_exclude = self._group_conditions(row, '!=') is not None
+        gv.menu.entryconfig(0, state=tk.NORMAL if can_filter else tk.DISABLED)
+        gv.menu.entryconfig(1, state=tk.NORMAL if can_filter else tk.DISABLED)
+        gv.menu.entryconfig(2, state=tk.NORMAL if can_exclude else tk.DISABLED)
+        try:
+            gv.menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            gv.menu.grab_release()
+
+    def _copy_to_clipboard(self, text: str):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+
+    def _copy_group_value(self):
+        row = self.groupby_view.row_at(self._ctx_group_iid or self.groupby_view.tree.focus())
+        if row:
+            self._copy_to_clipboard('\t'.join(row.key))
+
+    def _copy_group_row(self):
+        iid = self._ctx_group_iid or self.groupby_view.tree.focus()
+        if iid:
+            self._copy_to_clipboard(self.groupby_view.row_text(iid))
+
+    def _export_groups(self):
+        gv = self.groupby_view
+        if not gv.view:
+            messagebox.showwarning('Aviso', 'Nada para exportar.')
+            return
+        path = filedialog.asksaveasfilename(
+            defaultextension='.csv',
+            initialfile=f'grupos_{"_".join(gv.fields)}.csv',
+            filetypes=[('Arquivo CSV', '*.csv')],
+        )
+        if not path:
+            return
+        try:
+            self.engine.export_groups_csv(path, gv.fields, gv.view, gv.metric)
+            messagebox.showinfo('Exportacao concluida', f'Arquivo salvo em:\n{path}')
+        except Exception as e:
+            logging.exception(e)
+            messagebox.showerror('Erro', str(e))
 
     def _toggle_insights(self):
         if self._insights_mode:
@@ -1332,24 +1670,98 @@ class FLogAApp(ChartsMixin):
             return
         if self._groupby_mode:
             self._close_groupby()
-        if not self.engine.filtered_logs:
+        if not self.engine.all_logs:
             messagebox.showwarning('Insights', 'Carregue um arquivo de log primeiro.')
             return
         self._insights_mode = True
         self.sidebar.set_active(self.sidebar.btn_insights, True)
-        self.table.frame.pack_forget()
-        self.insights_view.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self._refresh_insights()
+        self._show_panel(self.insights_view.frame)
+        self._render_insights()
 
     def _close_insights(self):
         self._insights_mode = False
         self.sidebar.set_active(self.sidebar.btn_insights, False)
-        self.insights_view.frame.pack_forget()
-        self.table.frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._hide_panel(self.insights_view.frame)
 
-    def _refresh_insights(self):
-        data = get_insights(self.engine.filtered_logs, self.engine.get_timeline_data())
-        self.insights_view.populate(data)
+    def _start_insights(self):
+        self._insights_gen += 1
+        gen = self._insights_gen
+        self._insights_report = None
+        logs, columns = list(self.engine.all_logs), list(self.engine.columns)
+        if self._insights_mode:
+            self._render_insights()
+
+        def _worker():
+            try:
+                report = insights.analyze(logs, columns)
+            except Exception as e:
+                logging.exception(e)
+                report = e
+            self.root.after(0, lambda: self._insights_done(gen, report))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _insights_done(self, gen, report):
+        if gen != self._insights_gen:
+            return
+        self._insights_report = report
+        if self._insights_mode:
+            self._render_insights()
+
+    def _render_insights(self):
+        report = self._insights_report
+        if report is None:
+            self.insights_view.show_message('Analisando o arquivo…')
+        elif isinstance(report, Exception):
+            self.insights_view.show_message(f'Falha ao analisar o arquivo: {report}')
+        else:
+            self.insights_view.populate(report)
+
+    def _open_insight_link(self, link: 'insights.Link'):
+        conds = [self.engine.make_condition(f, op, v) for f, op, v in link.filters]
+        if None in conds:
+            messagebox.showinfo('Insights', 'Este item não pode ser convertido em filtro.')
+            return
+        f = self.filters
+        self._suspend_period_events = True
+        if link.period:
+            start, end = link.period
+            f.period_var.set(f.PERIOD_CUSTOM)
+            f.show_custom(True)
+            f.date_start.set_date(start.date())
+            f.date_end.set_date(end.date())
+            f.time_start_var.set(start.strftime('%H:%M:%S'))
+            f.time_end_var.set(end.strftime('%H:%M:%S'))
+        else:
+            f.period_var.set(f.PERIOD_ALL)
+            f.show_custom(False)
+        self._suspend_period_events = False
+        f.search_var.set(' AND '.join(conds))
+        if self._debounce_id:
+            self.root.after_cancel(self._debounce_id)
+            self._debounce_id = None
+        self._close_insights()
+        self._apply_filters()
+
+    def _export_insights(self):
+        report = self._insights_report
+        if not isinstance(report, insights.Report) or not report.total:
+            return
+        name = os.path.splitext(os.path.basename(self._loaded_path))[0] or 'log'
+        path = filedialog.asksaveasfilename(
+            defaultextension='.txt',
+            initialfile=f'insights_{name}.txt',
+            filetypes=[('Arquivo de texto', '*.txt')],
+        )
+        if not path:
+            return
+        try:
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(insights.report_text(report, f'Insights — {os.path.basename(self._loaded_path)}'))
+            messagebox.showinfo('Exportacao concluida', f'Arquivo salvo em:\n{path}')
+        except Exception as e:
+            logging.exception(e)
+            messagebox.showerror('Erro', str(e))
 
     def _show_help(self):
         win = tk.Toplevel(self.root)
@@ -1419,6 +1831,7 @@ class FLogAApp(ChartsMixin):
         labeled('Contém:    ', '`campo:valor` — Busca parcial (ex: `srcip:192.168` encontra 192.168.1.1).')
         labeled('Exato:     ', '  `campo==valor` — Busca o valor exato (ex: `level==high`).')
         labeled('Diferente: ', '`campo!=valor` — Exclui o valor da busca (ex: `action!=pass`).')
+        labeled('Aspas:     ', 'Valores com espaços ou AND/OR: `msg=="Login failed AND retry"`.')
         gap()
 
         h('Operadores Lógicos')
@@ -1453,6 +1866,19 @@ class FLogAApp(ChartsMixin):
         for ex, desc in examples:
             txt.insert(tk.END, f'  {ex}', 'code')
             txt.insert(tk.END, f'  —  {desc}\n', 'body')
+        gap()
+
+        h('Agrupar Registros')
+        ins('Agrupe por um ou dois campos e meça por contagem ou soma de bytes.\n')
+        ins('Duplo clique abre os registros do grupo; o botão direito filtra, exclui ou copia.\n')
+        ins('Os filtros são somados à busca atual e podem ser revertidos com Desfazer filtro.\n')
+        gap()
+
+        h('Insights')
+        ins('Analisa sempre o arquivo completo, independente dos filtros, e lista achados por gravidade.\n')
+        ins('Cobre varreduras, serviços expostos, VPN (força bruta, logins suspeitos), IPsec, IPS, antivírus e mais.\n')
+        ins('ALTA: algo passou, teve sucesso ou está exposto à internet. MÉDIA: suspeito, mas contido ou a verificar.\n')
+        ins('INFO: contexto. Clique em um item sublinhado para ver os registros correspondentes na tabela.\n')
 
         txt.config(state=tk.DISABLED)
 
@@ -1474,6 +1900,9 @@ class FLogAApp(ChartsMixin):
             win.update()
         if txt.yview() == (0.0, 1.0):
             vsb.pack_forget()
+        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - 700) // 2)
+        y = max(0, (win.winfo_screenheight() - 60 - height) // 2)
+        win.geometry(f'700x{height}+{x}+{y}')
         win.attributes('-alpha', 1.0)
 
     def _prev_page(self):

@@ -80,3 +80,10 @@ def test_level_and_action_maps_follow_engine_sets():
 ])
 def test_row_class_priority(level, action, expected):
     assert theme.row_class(level, action) == expected
+
+
+def test_fmt_bytes_scales_units():
+    assert theme.fmt_bytes(0) == '0 B'
+    assert theme.fmt_bytes(1023) == '1.023 B'
+    assert theme.fmt_bytes(1536) == '1,5 KB'
+    assert theme.fmt_bytes(5 * 1024 ** 3) == '5,0 GB'

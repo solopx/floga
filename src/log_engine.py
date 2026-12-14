@@ -18,6 +18,31 @@ INFO_LEVELS     = frozenset({'low', 'information', 'info', 'debug'})
 BLOCK_ACTIONS   = frozenset({'deny', 'block', 'drop', 'blocked', 'denied'})
 ALLOW_ACTIONS   = frozenset({'accept', 'allow', 'pass', 'permitted'})
 
+EMPTY_VALUE = '(vazio)'
+CSV_DELIMITER = ';'
+CSV_ENCODING = 'utf-8-sig'
+_NUMBER_RE = re.compile(r'-?\d+(?:[.,]\d+)?')
+_CHUNK_RE = re.compile(r'(\d+)')
+
+
+def natural_key(value) -> tuple:
+    text = str(value).strip()
+    if _NUMBER_RE.fullmatch(text):
+        return (0, float(text.replace(',', '.')), ())
+    chunks = tuple((0, int(c), '') if c.isdigit() else (1, 0, c.lower())
+                   for c in _CHUNK_RE.split(text) if c)
+    return (1, 0.0, chunks)
+
+
+def is_blank(value) -> bool:
+    return value is None or str(value).strip() in ('', EMPTY_VALUE)
+GROUP_METRICS = {
+    'count':    (),
+    'sentbyte': ('sentbyte',),
+    'rcvdbyte': ('rcvdbyte',),
+    'bytes':    ('sentbyte', 'rcvdbyte'),
+}
+
 
 @dataclass
 class FieldCondition:
@@ -25,6 +50,15 @@ class FieldCondition:
     operator: str
     value: str
     connector: str
+
+
+@dataclass
+class GroupRow:
+    key: Tuple[str, ...]
+    count: int
+    total: int
+    first: Optional[datetime]
+    last: Optional[datetime]
 
 
 @dataclass
@@ -37,8 +71,8 @@ class FilterCriteria:
 class LogEngine:
     LOG_PATTERN = re.compile(r'(\w+)=((?:".*?")|\S+)')
     DATE_FORMATS = ('%Y-%m-%d', '%Y/%m/%d', '%d-%m-%Y', '%d/%m/%Y')
-    _HOUR_FMT   = '%Y-%m-%d %H:00'
-    _TOKEN_RE   = re.compile(r'\s+(AND|OR)\s+', re.IGNORECASE)
+    _TOKEN_RE   = re.compile(r'\s+(AND|OR)\s+(?=(?:[^"]*"[^"]*")*[^"]*$)', re.IGNORECASE)
+    _NEEDS_QUOTES_RE = re.compile(r'\s(AND|OR)\s|^\s|\s$|^"', re.IGNORECASE)
     _FIELD_RE   = re.compile(r'^(\w+)(==|!=|:)(.+)$')
     MAX_FILE_SIZE = 2 * 1024 ** 3
     _CSV_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
@@ -141,6 +175,27 @@ class LogEngine:
             return None
         return last - timedelta(hours=hours), last
 
+    @staticmethod
+    def _unquote(value: str) -> str:
+        if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+            return value[1:-1]
+        return value
+
+    @classmethod
+    def make_condition(cls, field: str, op: str, value: str) -> Optional[str]:
+        if value == '' or value == EMPTY_VALUE:
+            return None
+        if cls._NEEDS_QUOTES_RE.search(value):
+            if '"' in value:
+                return None
+            value = f'"{value}"'
+        return f'{field}{op}{value}'
+
+    @staticmethod
+    def append_condition(query: str, condition: str) -> str:
+        query = query.strip()
+        return f'{query} AND {condition}' if query else condition
+
     def parse_query(self, query: str) -> List[FieldCondition]:
         if not query.strip():
             return []
@@ -159,7 +214,7 @@ class LogEngine:
                 continue
             m = self._FIELD_RE.match(token)
             if m:
-                field, op, val = m.group(1), m.group(2), m.group(3)
+                field, op, val = m.group(1), m.group(2), self._unquote(m.group(3))
                 if op == '==':
                     operator = 'eq'
                 elif op == '!=':
@@ -170,7 +225,8 @@ class LogEngine:
                                       value=val.lower(), connector=pending_connector)
             else:
                 cond = FieldCondition(field=None, operator='contains',
-                                      value=token.lower(), connector=pending_connector)
+                                      value=self._unquote(token).lower(),
+                                      connector=pending_connector)
             conditions.append(cond)
             pending_connector = 'AND'
 
@@ -239,20 +295,20 @@ class LogEngine:
         return self.filtered_logs[start:end]
 
     def sort_logs(self, column: str, ascending: bool = True):
-        try:
-            self.filtered_logs.sort(
-                key=lambda x: float(x.get(column, 0)),
-                reverse=not ascending
-            )
-        except ValueError:
-            self.filtered_logs.sort(
-                key=lambda x: str(x.get(column, '')).lower(),
-                reverse=not ascending
-            )
+        present, missing = [], []
+        for log in self.filtered_logs:
+            (missing if is_blank(log.get(column)) else present).append(log)
+        keys = {}
+        for log in present:
+            value = log[column]
+            if value not in keys:
+                keys[value] = natural_key(value)
+        present.sort(key=lambda x: keys[x[column]], reverse=not ascending)
+        self.filtered_logs[:] = present + missing
 
     def export_csv(self, filepath: str):
-        with open(filepath, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.writer(f)
+        with open(filepath, 'w', newline='', encoding=CSV_ENCODING) as f:
+            writer = csv.writer(f, delimiter=CSV_DELIMITER)
             writer.writerow([self._csv_safe(c) for c in self.columns])
             for log in self.filtered_logs:
                 writer.writerow([self._csv_safe(log.get(c, '')) for c in self.columns])
@@ -260,15 +316,7 @@ class LogEngine:
     def export_json(self, filepath: str):
         with open(filepath, 'w', encoding='utf-8') as f:
             data = [{k: v for k, v in log.items() if k != '_dt'} for log in self.filtered_logs]
-            json.dump(data, f, indent=2)
-
-    def get_timeline_data(self) -> Dict[str, int]:
-        timeline = Counter()
-        for log in self.filtered_logs:
-            log_dt = self._log_dt(log)
-            if log_dt:
-                timeline[log_dt.strftime(self._HOUR_FMT)] += 1
-        return dict(sorted(timeline.items()))
+            json.dump(data, f, indent=2, ensure_ascii=False)
 
     def get_top_data(self, field: str, limit: int = 10) -> List[Tuple[str, int]]:
         counter = Counter(log.get(field, '-') for log in self.filtered_logs)
@@ -291,11 +339,65 @@ class LogEngine:
     def get_level_counts(self) -> Counter:
         return Counter(log.get('level', 'unknown') for log in self.filtered_logs)
 
-    def group_by(self, field: str) -> List[Tuple[str, int]]:
-        counter = Counter(
-            log.get(field, '') for log in self.filtered_logs if log.get(field)
-        )
-        return counter.most_common()
+    def available_metrics(self) -> List[str]:
+        return [m for m, fields in GROUP_METRICS.items()
+                if all(f in self.columns for f in fields)]
+
+    @staticmethod
+    def _to_number(value) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            try:
+                return int(float(value))
+            except (TypeError, ValueError):
+                return 0
+
+    def aggregate(self, fields: List[str], metric: str = 'count') -> List[GroupRow]:
+        metric_fields = GROUP_METRICS[metric]
+        acc: Dict[Tuple[str, ...], list] = {}
+        for log in self.filtered_logs:
+            key = tuple(str(log.get(f) or EMPTY_VALUE) for f in fields)
+            row = acc.get(key)
+            if row is None:
+                row = acc[key] = [0, 0, None, None]
+            row[0] += 1
+            if metric_fields:
+                row[1] += sum(self._to_number(log.get(f)) for f in metric_fields)
+            dt = self._log_dt(log)
+            if dt:
+                if row[2] is None or dt < row[2]:
+                    row[2] = dt
+                if row[3] is None or dt > row[3]:
+                    row[3] = dt
+        rows = [
+            GroupRow(key, count, total if metric_fields else count, first, last)
+            for key, (count, total, first, last) in acc.items()
+        ]
+        rows.sort(key=lambda r: (-r.total, EMPTY_VALUE in r.key,
+                                 tuple(natural_key(k) for k in r.key)))
+        return rows
+
+    def export_groups_csv(self, filepath: str, fields: List[str], rows: List[GroupRow],
+                          metric: str = 'count'):
+        grand = sum(r.total for r in rows) or 1
+        header = list(fields) + ['registros']
+        if metric != 'count':
+            header.append(metric)
+        header += ['percentual', 'primeiro', 'ultimo']
+        with open(filepath, 'w', newline='', encoding=CSV_ENCODING) as f:
+            writer = csv.writer(f, delimiter=CSV_DELIMITER)
+            writer.writerow([self._csv_safe(h) for h in header])
+            for r in rows:
+                line = list(r.key) + [r.count]
+                if metric != 'count':
+                    line.append(r.total)
+                line += [
+                    f'{r.total / grand * 100:.2f}'.replace('.', ','),
+                    r.first.strftime('%Y-%m-%d %H:%M:%S') if r.first else '',
+                    r.last.strftime('%Y-%m-%d %H:%M:%S') if r.last else '',
+                ]
+                writer.writerow([self._csv_safe(v) for v in line])
 
     def get_interval_counts(self, minutes: int = 60, errors_only: bool = False) -> Dict[datetime, int]:
         counter = Counter()

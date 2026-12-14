@@ -352,8 +352,10 @@ def test_export_csv_neutralizes_formulas(tmp_path):
     engine.filtered_logs = [{"user": "=HYPERLINK(\"http://x\")", "msg": "ok"}]
     out = tmp_path / "out.csv"
     engine.export_csv(str(out))
-    with open(out, newline="", encoding="utf-8") as f:
-        rows = list(csv.reader(f))
+    raw = out.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    with open(out, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.reader(f, delimiter=";"))
     assert rows[0] == ["user", "msg"]
     assert rows[1] == ["'=HYPERLINK(\"http://x\")", "ok"]
 
@@ -485,3 +487,14 @@ def test_interval_counts_errors_only_uses_all_critical_levels():
     assert engine.get_interval_counts(minutes=60, errors_only=True) == {
         datetime(2024, 1, 1, 8, 0): 4,
     }
+
+
+def test_export_json_keeps_accents_readable(tmp_path):
+    import json
+    engine = LogEngine()
+    engine.filtered_logs = [{"msg": "conexão negada", "_dt": None}]
+    out = tmp_path / "out.json"
+    engine.export_json(str(out))
+    text = out.read_text(encoding="utf-8")
+    assert "conexão negada" in text and "_dt" not in text
+    assert json.loads(text) == [{"msg": "conexão negada"}]

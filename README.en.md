@@ -5,27 +5,28 @@
 A lightweight desktop application developed in Python for viewing, analyzing, and processing Fortinet equipment logs.
 It provides a user-friendly interface for security professionals to manage UTM logs without requiring a FortiAnalyzer appliance.
 
-## V2 is OUT NOW!
-
-<img src="https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExYTZ1eHpkb3lvemdpZmZ6ejMxamR4ZXJrYTJsNGl2cDlneHdsdHYwYyZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/yr7n0u3qzO9nG/giphy.gif" width=20% height=20%>
-
 ## Key Features
 
 - **Graphical Log Viewer:** Display `.log` or `.txt` files in `key=value` format.
-- **Dynamic Search:** Case-insensitive filtering across all log fields.
+- **Dynamic Search:** Free text across all fields or per field (`field:value`, `field==value`, `field!=value`), combined with `AND`/`OR`. Case-insensitive.
 - **Visual Analysis:** Automatic color-coding for critical levels (alert, critical, error) and block actions (deny, block).
 - **Live Statistics:** Side panel showing real-time stats (Top Source IPs, Top Actions, and Severity Levels).
 - **High Performance:** Dynamic paging system for smooth handling of large files.
-- **Record Grouping:** Group logs by any column to view totals by IP, action, status, etc., with drill-down to filter the group's records.
-- **Data Export:** Export filtered results to `.csv` or `.json` formats.
+- **Record Grouping:** Totals by one or two fields, by count or bytes, with filters from the groups and undo.
+- **Insights:** Security analysis of the whole file (scans, exposed services, VPN, IPS, antivirus, etc.), with findings by severity that become filters in one click.
+- **Data Export:** Export filtered results to `.csv` (Excel-ready) or `.json`.
 - **Detailed Inspection:** Double-click any entry to view all log metadata in a dedicated window.
 
 ## Screenshots
 
 ![Screenshot 0](/assets/screenshot-00.png)
+![Screenshot 1](/assets/screenshot-01.png)
 ![Screenshot 2](/assets/screenshot-02.png)
 
 ## Quick Start
+
+### Executable (Windows)
+Download `FLogA.exe` from the [Releases](https://github.com/solopx/floga/releases) page and run it. No Python required. Startup takes a few seconds.
 
 ### Prerequisites
 * Python 3.x
@@ -50,7 +51,7 @@ It provides a user-friendly interface for security professionals to manage UTM l
    pip install -r requirements.txt
    ```
    
-5. **Run the App**
+4. **Run the App**
    
    ```bash
    python src/main.py
@@ -58,16 +59,17 @@ It provides a user-friendly interface for security professionals to manage UTM l
 
 ## How to Use
 
-1. **Load Logs**: Click the **"Abrir Log"** button and select a log file (`.log` or `.txt`).
-2. **Filtering**: Type search terms in the search bar. Click **"Limpar"** to clear filters and show all results.
+1. **Load Logs**: Click **"Abrir Arquivo"** (Open File) and select a log file (`.log` or `.txt`).
+2. **Filtering**: Type a term or an expression, e.g. `dstport==443 AND action:deny`. **"Limpar Filtros"** (Clear Filters) removes the search and the period. Full syntax under **"Ajuda"** (Help).
 3. **Sorting**: Click on column headers to sort data in ascending or descending order.
 4. **Date/Time Search**: Pick a shortcut under **Período** (last hour, last 6 hours, last 24 hours, last day of the log), always relative to the last entry in the file, or choose **Personalizado...** to enter dates and times (`HH:MM` or `HH:MM:SS`).
-5. **Export as Text**: Right-click on any row to export the selected line as plain text.
-6. **Export Data**: Click **"Exportar CSV"** or **"Exportar JSON"** to save your filtered results into those formats.
+5. **Copy**: Right-click on any row to copy the cell value or the selected rows.
+6. **Export Data**: Click **"Exportar CSV"** or **"Exportar JSON"** to save the filtered records. The CSV uses `;` so it opens directly in Excel.
 7. **Detailed View**: Double-click any log entry to open a pop-up window with its full metadata.
-8. **Group By:** Click "Agrupar por" and select a column to see record totals per value. Click a row to filter down to that group's records. Use "Limpar" to clear the group filter or "Voltar" to return to the full log view.
-9. **Chart Plotting:** Graphs with export capability for better visualization and presentation of the data found.
-10. **Statistics**: Use the right-side panel to visualize the most common traffic patterns (Top IPs, Actions, etc.).
+8. **Group By:** In **"Agrupar Registros"** (Group Records), pick a field (optionally a second field and the metric). Double-click opens the group's records; right-click filters, excludes or copies. **"↶ Desfazer filtro"** undoes the last filter.
+9. **Insights:** Lists HIGH, MEDIUM and INFO findings (shown as ALTA, MÉDIA, INFO) for the whole file. Click an underlined item to see its records in the table. **"Exportar relatório"** saves a `.txt` report.
+10. **Chart Plotting:** Graphs with export capability for better visualization and presentation of the data found.
+11. **Statistics**: Use the right-side panel to visualize the most common traffic patterns (Top IPs, Actions, etc.).
 
 ## Expected Log Format
 The analyzer parses standard key=value log entries, such as:

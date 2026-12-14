@@ -124,3 +124,11 @@ def fmt_dec(x, decimals=1) -> str:
 
 def fmt_pct(x, decimals=1) -> str:
     return f'{fmt_dec(x, decimals)}%'
+
+
+def fmt_bytes(n) -> str:
+    n = float(n)
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if abs(n) < 1024 or unit == 'TB':
+            return f'{fmt_int(n)} {unit}' if unit == 'B' else f'{fmt_dec(n, 1)} {unit}'
+        n /= 1024
