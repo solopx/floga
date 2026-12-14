@@ -58,7 +58,7 @@ Python 3.x
 
 1. Carregar Logs: Clique em "Abrir Arquivo" e selecione um arquivo de log (extensões .log ou .txt).
 2. Busca: Digite um termo ou uma expressão, ex.: `dstport==443 AND action:deny`. "Limpar Filtros" remove a busca e o período. A sintaxe completa está em "Ajuda".
-3. Filtragem por período: Escolha um atalho em **Período** (Última hora, Últimas 6 horas, Últimas 24 horas, Último dia do log), sempre relativo ao último registro do arquivo. Para um intervalo específico, escolha **Personalizado...** e informe as datas e horas (`HH:MM` ou `HH:MM:SS`). O botão ✕ volta para **Todo o log**.
+3. Filtragem por período: Escolha um atalho em **Período**, sempre relativo ao último registro do arquivo. Para um intervalo específico, escolha **Personalizado...** e informe as datas e horas (`HH:MM` ou `HH:MM:SS`).
 4. Clique com o botão direito sobre as linhas para copiar o valor da célula ou as linhas selecionadas. Clique no cabeçalho de uma coluna para ordená-la.
 5. Clique em "Exportar CSV" ou "Exportar JSON" para exportar os registros filtrados. O CSV usa `;` para abrir direto no Excel.
 6. Duplo clique sobre a linha do log abre uma janela com os dados completos da entrada de log.

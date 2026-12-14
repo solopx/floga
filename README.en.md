@@ -62,7 +62,7 @@ Download `FLogA.exe` from the [Releases](https://github.com/solopx/floga/release
 1. **Load Logs**: Click **"Abrir Arquivo"** (Open File) and select a log file (`.log` or `.txt`).
 2. **Filtering**: Type a term or an expression, e.g. `dstport==443 AND action:deny`. **"Limpar Filtros"** (Clear Filters) removes the search and the period. Full syntax under **"Ajuda"** (Help).
 3. **Sorting**: Click on column headers to sort data in ascending or descending order.
-4. **Date/Time Search**: Pick a shortcut under **Período** (last hour, last 6 hours, last 24 hours, last day of the log), always relative to the last entry in the file, or choose **Personalizado...** to enter dates and times (`HH:MM` or `HH:MM:SS`).
+4. **Date/Time Search**: Pick a shortcut under **Período**, always relative to the last entry in the file, or choose **Personalizado...** to enter dates and times (`HH:MM` or `HH:MM:SS`).
 5. **Copy**: Right-click on any row to copy the cell value or the selected rows.
 6. **Export Data**: Click **"Exportar CSV"** or **"Exportar JSON"** to save the filtered records. The CSV uses `;` so it opens directly in Excel.
 7. **Detailed View**: Double-click any log entry to open a pop-up window with its full metadata.
